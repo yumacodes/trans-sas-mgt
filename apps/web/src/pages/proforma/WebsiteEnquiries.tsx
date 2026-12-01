@@ -46,7 +46,7 @@ export function WebsiteEnquiries() {
       <PageHeader title="Contact enquiries" description="Messages from the public website." />
       <div className="flex gap-2">
         {(['open', 'handled'] as const).map((value) => (
-          <Button key={value} variant={status === value ? 'default' : 'outline'} onClick={() => { setStatus(value); setPage(1); update.reset(); }}>
+          <Button key={value} aria-pressed={status === value} variant={status === value ? 'primary' : 'outline'} onClick={() => { setStatus(value); setPage(1); update.reset(); }}>
             {value === 'open' ? 'Open' : 'Handled'}
           </Button>
         ))}

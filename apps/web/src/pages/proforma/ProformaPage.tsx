@@ -39,8 +39,8 @@ export function WebsiteRequestsPage() {
   return (
     <>
       <nav aria-label="Website requests" className="mb-4 flex gap-2">
-        <Button variant={showEnquiries ? 'outline' : 'default'} onClick={() => setParams({})}>Quote requests</Button>
-        <Button variant={showEnquiries ? 'default' : 'outline'} onClick={() => setParams({ tab: 'enquiries' })}>Contact enquiries</Button>
+        <Button aria-pressed={!showEnquiries} variant={showEnquiries ? 'outline' : 'primary'} onClick={() => setParams({})}>Quote requests</Button>
+        <Button aria-pressed={showEnquiries} variant={showEnquiries ? 'primary' : 'outline'} onClick={() => setParams({ tab: 'enquiries' })}>Contact enquiries</Button>
       </nav>
       {showEnquiries ? <WebsiteEnquiries /> : <ProformaListView variant="website" />}
     </>
