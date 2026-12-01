@@ -8,7 +8,7 @@
   },
   "scripts": {
     "dev": "pnpm --parallel --filter web --filter api dev",
-    "build": "pnpm --filter shared build && pnpm --filter api build && pnpm --filter web build",
+    "build": "pnpm --filter api --filter web build",
     "typecheck": "pnpm -r typecheck",
     "lint": "eslint .",
     "format": "prettier --write .",

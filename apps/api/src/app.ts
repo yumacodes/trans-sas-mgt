@@ -38,7 +38,7 @@ import { stockBalancesRouter } from './modules/stock-balances';
 import { stockCategoriesRouter } from './modules/stock-categories';
 import { stockItemsRouter } from './modules/stock-items';
 import { usersRouter } from './modules/users';
-import { websiteRouter } from './modules/website';
+import { websiteEnquiriesRouter, websiteRouter } from './modules/website';
 import { socialRouter } from './modules/social';
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
@@ -113,6 +113,7 @@ export function createApp() {
   api.use('/me', meRouter);
   // Accounts still on the default password can reach nothing else until they choose their own.
   api.use(requirePasswordChanged);
+  api.use('/website-enquiries', websiteEnquiriesRouter);
   api.use('/dashboard', dashboardRouter);
   api.use('/company', companyRouter);
   api.use('/branches', branchesRouter);

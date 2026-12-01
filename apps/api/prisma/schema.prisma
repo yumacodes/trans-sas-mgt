@@ -1056,6 +1056,27 @@ enum StockApproval {
 }
 
 /// In-app notice for one user. `dedupeKey` keeps a repeated event from notifying twice.
+model WebsiteEnquiry {
+  id            String   @id @default(uuid()) @db.Uuid
+  submissionKey String   @unique @map("submission_key")
+  reference     String
+  name          String
+  organisation  String?
+  email         String
+  phone         String?
+  topic         String
+  subject       String?
+  message       String
+  assignedToId  String?   @map("assigned_to_id") @db.Uuid
+  assignedTo    String?   @map("assigned_to")
+  handledAt     DateTime? @map("handled_at")
+  handledBy     String?   @map("handled_by")
+  createdAt     DateTime  @default(now()) @map("created_at")
+
+  @@index([handledAt, createdAt])
+  @@map("website_enquiries")
+}
+
 model Notification {
   id        String    @id @default(uuid()) @db.Uuid
   userId    String    @db.Uuid

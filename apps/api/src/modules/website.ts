@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { Prisma } from '@prisma/client';
+import { z } from 'zod';
 import {
   calculateProformaTotals,
   PROFORMA_CURRENCIES,
@@ -13,8 +14,9 @@ import {
   type WebsiteProductDto,
   type WebsiteRequestReceiptDto,
 } from '@tsm/shared';
-import { AppError } from '../lib/errors';
-import { logger } from '../lib/logger';
+import { AppError, invalidState, notFound } from '../lib/errors';
+import { getAuth, requirePermission } from '../middleware/auth';
+import { runAfterResponse } from '../lib/background';
 import { emailConfigured, sendEmail } from '../services/email';
 import { prisma, type Tx } from '../lib/prisma';
 import { created, ok } from '../lib/respond';
@@ -108,7 +110,11 @@ async function existingReceipt(submissionKey: string): Promise<WebsiteRequestRec
 }
 
 /** The oldest active branch receives website requests; staff can move the proforma when editing. */
-async function receivingBranch(tx: Tx) {
+async function receivingBranch(tx: Tx, configuredId?: string | null) {
+  if (configuredId) {
+    const configured = await tx.branch.findFirst({ where: { id: configuredId, isActive: true }, select: { id: true } });
+    if (configured) return configured.id;
+  }
   const branch = await tx.branch.findFirst({ where: { isActive: true }, orderBy: { createdAt: 'asc' }, select: { id: true } });
   return branch?.id ?? null;
 }
@@ -138,11 +144,11 @@ websiteRouter.post('/requests', requestLimiter, async (req, res) => {
         return { item, quantity: String(quantity), unitPrice: item.sellingPrice.toFixed(2) };
       });
 
-      const [company, settings, branchId] = await Promise.all([
+      const [company, settings] = await Promise.all([
         tx.companyProfile.findFirst({ select: { defaultCurrency: true } }),
         getCompanySettings(tx),
-        receivingBranch(tx),
       ]);
+      const branchId = await receivingBranch(tx, settings.websiteReceivingBranchId);
       const currency: ProformaCurrency = (PROFORMA_CURRENCIES as readonly string[]).includes(company?.defaultCurrency ?? '')
         ? (company!.defaultCurrency as ProformaCurrency)
         : 'GHS';
@@ -249,12 +255,6 @@ function enquiryReference(submissionKey: string): string {
   return `ENQ-${digest.slice(0, 6).toUpperCase()}`;
 }
 
-/**
- * The contact form. There is no enquiry table: staff who handle requests are notified in the
- * app (the notification carries the whole message, once per person thanks to the dedupe key),
- * and the company inbox gets a copy when email is configured. The visitor is told it arrived
- * only after the notification is stored.
- */
 websiteRouter.post('/enquiries', enquiryLimiter, async (req, res) => {
   const input = parse(websiteEnquirySchema, req.body);
   if (input.website) throw new AppError('BAD_REQUEST', 'We could not accept this message.');
@@ -264,14 +264,19 @@ websiteRouter.post('/enquiries', enquiryLimiter, async (req, res) => {
   const from = `${input.name}${input.organisation ? ` (${input.organisation})` : ''}`;
   const contact = [input.email, input.phone].filter(Boolean).join(' · ');
   const subject = input.subject ? `${topic}: ${input.subject}` : topic;
-  const message = input.message.length > 1500 ? `${input.message.slice(0, 1500)}…` : input.message;
-
-  await prisma.$transaction(async (tx) => {
+  const isNew = await prisma.$transaction(async (tx) => {
+    const { website: _website, ...enquiry } = input;
+    const inserted = await tx.websiteEnquiry.createMany({
+      data: [{ ...enquiry, reference }],
+      skipDuplicates: true,
+    });
+    if (!inserted.count) return false;
     await notifyPermission(tx, 'proformas.manage', null, null, {
       type: 'website_enquiry',
       title: `Website message from ${from}`,
-      body: `${reference} · ${subject}\n${contact}\n\n${message}`,
-      dedupeKey: `website-enquiry:${reference}`,
+      body: `${reference} · ${subject}\n${contact}\n\n${input.message.slice(0, 1500)}${input.message.length > 1500 ? '…' : ''}`,
+      link: '/website-requests?tab=enquiries',
+      dedupeKey: `website-enquiry:${input.submissionKey}`,
     });
     await recordAudit(tx, { actorId: null, requestId: req.id ? String(req.id) : undefined }, {
       action: 'website.enquiry',
@@ -279,20 +284,97 @@ websiteRouter.post('/enquiries', enquiryLimiter, async (req, res) => {
       entityId: reference,
       summary: `Website message ${reference} from ${from} (${topic})`,
     });
+    return true;
   });
 
   // The inbox copy is a convenience: the message is already stored for staff, so a mail
   // failure is logged rather than shown to the visitor as a failed send.
-  if (emailConfigured()) {
-    const company = await prisma.companyProfile.findFirst({ select: { email: true } });
-    if (company?.email) {
-      sendEmail({
-        to: company.email,
-        subject: `[Website] ${subject} (${reference})`,
-        text: `From: ${from}\nEmail: ${input.email}${input.phone ? `\nPhone: ${input.phone}` : ''}\n\n${input.message}`,
-      }).catch((err) => logger.warn({ err, reference }, 'website enquiry email copy failed'));
-    }
+  if (isNew && emailConfigured()) {
+    runAfterResponse('Website enquiry email copy', (async () => {
+      const company = await prisma.companyProfile.findFirst({ select: { email: true } });
+      if (company?.email) {
+        await sendEmail({
+          to: company.email,
+          subject: `[Website] ${subject} (${reference})`,
+          text: `From: ${from}\nEmail: ${input.email}${input.phone ? `\nPhone: ${input.phone}` : ''}\n\n${input.message}`,
+        });
+      }
+    })());
   }
 
   created(res, { reference } satisfies WebsiteEnquiryReceiptDto);
+});
+
+export const websiteEnquiriesRouter = Router();
+websiteEnquiriesRouter.use(requirePermission('proformas.manage'));
+
+const enquiryFields = {
+  id: true, reference: true, name: true, organisation: true, email: true,
+  phone: true, topic: true, subject: true, message: true, createdAt: true,
+  handledAt: true, handledBy: true, assignedToId: true, assignedTo: true,
+} satisfies Prisma.WebsiteEnquirySelect;
+
+websiteEnquiriesRouter.get('/', async (req, res) => {
+  const { page, status } = parse(z.object({
+    page: z.coerce.number().int().min(1).max(100000).default(1),
+    status: z.enum(['open', 'handled']).default('open'),
+  }), req.query);
+  const rows = await prisma.websiteEnquiry.findMany({
+    where: { handledAt: status === 'open' ? null : { not: null } },
+    orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+    select: enquiryFields,
+    skip: (page - 1) * 20,
+    take: 21,
+  });
+  ok(res, { rows: rows.slice(0, 20), hasMore: rows.length > 20 });
+});
+
+websiteEnquiriesRouter.put('/:id', async (req, res) => {
+  const id = parse(z.string().uuid(), req.params.id);
+  const { handled } = parse(z.object({ handled: z.boolean() }), req.body);
+  const ctx = getAuth(req);
+  await prisma.$transaction(async (tx) => {
+    const claimed = await tx.websiteEnquiry.updateMany({
+      where: { id, handledAt: handled ? null : { not: null } },
+      data: { handledAt: handled ? new Date() : null, handledBy: handled ? ctx.fullName : null },
+    });
+    if (claimed.count) {
+      await recordAudit(tx, { actorId: ctx.profileId, requestId: req.id ? String(req.id) : undefined }, {
+        action: handled ? 'website.enquiry_handled' : 'website.enquiry_reopened',
+        entityType: 'website_enquiry',
+        entityId: id,
+        summary: handled ? 'Website enquiry marked handled' : 'Website enquiry reopened',
+      });
+    } else if (!(await tx.websiteEnquiry.findUnique({ where: { id }, select: { id: true } }))) {
+      throw notFound('Website enquiry');
+    }
+  });
+  ok(res, { id });
+});
+
+websiteEnquiriesRouter.put('/:id/assignment', async (req, res) => {
+  const id = parse(z.string().uuid(), req.params.id);
+  const { claim } = parse(z.object({ claim: z.boolean() }), req.body);
+  const ctx = getAuth(req);
+  await prisma.$transaction(async (tx) => {
+    const assigned = await tx.websiteEnquiry.updateMany({
+      where: { id, handledAt: null, assignedToId: claim ? null : ctx.profileId },
+      data: { assignedToId: claim ? ctx.profileId : null, assignedTo: claim ? ctx.fullName : null },
+    });
+    if (assigned.count) {
+      await recordAudit(tx, { actorId: ctx.profileId, requestId: req.id ? String(req.id) : undefined }, {
+        action: claim ? 'website.enquiry_claimed' : 'website.enquiry_released',
+        entityType: 'website_enquiry',
+        entityId: id,
+        summary: claim ? 'Website enquiry claimed' : 'Website enquiry released',
+      });
+      return;
+    }
+    const current = await tx.websiteEnquiry.findUnique({ where: { id }, select: { handledAt: true, assignedToId: true } });
+    if (!current) throw notFound('Website enquiry');
+    if (current.handledAt || current.assignedToId !== (claim ? ctx.profileId : null)) {
+      throw invalidState('This enquiry’s assignment or status changed. Refresh the list and try again.');
+    }
+  });
+  ok(res, { id });
 });
