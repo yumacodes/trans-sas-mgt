@@ -8,9 +8,9 @@ import type { PrismaClient } from '@prisma/client';
 
 /**
  * Bring the permissions table in line with packages/shared/src/permissions.ts and make
- * sure the system roles exist. Assignments of the Accountant, Support and custom roles
- * are never changed, so an administrator's customisations survive deployments; those
- * system roles only get their default permissions when first created. The Admin role
+ * sure the system roles exist. Existing role assignments and grant customisations
+ * are preserved; system roles only get their default permissions when first created.
+ * The Administrator role
  * is full access by definition (the roles API refuses to restrict it).
  */
 export async function syncPermissionCatalogue(db: PrismaClient) {
@@ -44,6 +44,7 @@ export async function syncPermissionCatalogue(db: PrismaClient) {
       const defaults = DEFAULT_ROLE_PERMISSIONS[key];
       const existing = await tx.role.findUnique({ where: { key } });
       if (existing) continue;
+      if (key !== SYSTEM_ROLES.admin && await tx.role.findUnique({ where: { name: defaults.name } })) continue;
       await tx.role.create({
         data: {
           key,
