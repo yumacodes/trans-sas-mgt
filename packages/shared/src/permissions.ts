@@ -109,6 +109,11 @@ export function isPermission(value: string): value is Permission {
 export const SYSTEM_ROLES = {
   admin: 'admin',
   accountant: 'accountant',
+  managingDirector: 'managing_director',
+  generalManager: 'general_manager',
+  administrativeAssistant: 'administrative_assistant',
+  salesExecutive: 'sales_executive',
+  frontDeskPersonnel: 'front_desk_personnel',
   support: 'support',
   socialMedia: 'social_media',
 } as const;
@@ -124,12 +129,12 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
   { name: string; description: string; permissions: Permission[] }
 > = {
   admin: {
-    name: 'Admin',
+    name: 'Administrator',
     description: 'Full access to company-wide functions, users, roles and settings.',
     permissions: ALL_PERMISSIONS,
   },
   accountant: {
-    name: 'Accountant',
+    name: 'Account Officer',
     description: 'Financial records, payments, expenses and financial reporting.',
     permissions: [
       'dashboard.view',
@@ -152,6 +157,48 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
       'reports.financial',
       'branches.read',
     ],
+  },
+  managing_director: {
+    name: 'Managing Director',
+    description: 'Company-wide oversight and financial reporting.',
+    permissions: [
+      'dashboard.view', 'branches.read', 'branches.all_access', 'clients.read',
+      'registrations.read', 'stock_items.read', 'stock_items.view_cost', 'inventory.read',
+      'purchases.read', 'proformas.read', 'tenders.read', 'sales.read', 'waybills.read',
+      'acceptance.read', 'payments.read', 'expenses.read', 'reports.view', 'reports.financial',
+      'audit.read',
+    ],
+  },
+  general_manager: {
+    name: 'General Manager',
+    description: 'Operations oversight and routine expense approvals in assigned branches.',
+    permissions: [
+      'dashboard.view', 'branches.read', 'clients.read', 'registrations.read',
+      'stock_items.read', 'inventory.read', 'purchases.read', 'proformas.read', 'tenders.read',
+      'sales.read', 'waybills.read', 'acceptance.read', 'payments.read', 'expenses.read',
+      'expenses.approve', 'reports.view',
+    ],
+  },
+  administrative_assistant: {
+    name: 'Administrative Assistant',
+    description: 'Client records, registrations and acceptance letters in assigned branches.',
+    permissions: [
+      'clients.read', 'clients.create', 'clients.update', 'registrations.read', 'registrations.manage',
+      'tenders.read', 'acceptance.read', 'acceptance.manage',
+    ],
+  },
+  sales_executive: {
+    name: 'Sales Executive',
+    description: 'Clients, quotes, website enquiries and sales in assigned branches where applicable.',
+    permissions: [
+      'clients.read', 'clients.create', 'clients.update', 'stock_items.read', 'inventory.read',
+      'proformas.read', 'proformas.manage', 'sales.read', 'sales.manage', 'waybills.read',
+    ],
+  },
+  front_desk_personnel: {
+    name: 'Front Desk Personnel',
+    description: 'Client intake and registration lookup in assigned branches.',
+    permissions: ['clients.read', 'clients.create', 'registrations.read'],
   },
   support: {
     name: 'Support',

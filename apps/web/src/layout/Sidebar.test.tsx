@@ -60,6 +60,21 @@ describe('navigation visibility', () => {
     expect(support).not.toContain('Income Statement');
   });
 
+  it('keeps staff role access aligned with the work each role handles', () => {
+    const roles = DEFAULT_ROLE_PERMISSIONS;
+    expect(roles.managing_director.permissions).toContain('branches.all_access');
+    expect(roles.general_manager.permissions).toContain('expenses.approve');
+    expect(roles.general_manager.permissions).not.toContain('expenses.approve_large');
+    expect(roles.administrative_assistant.permissions).toContain('registrations.manage');
+    expect(labels(roles.sales_executive.permissions)).toContain('Website Requests');
+    expect(roles.front_desk_personnel.permissions).not.toContain('registrations.manage');
+    for (const role of [roles.managing_director, roles.general_manager, roles.administrative_assistant,
+      roles.accountant, roles.sales_executive, roles.front_desk_personnel]) {
+      expect(role.permissions).not.toContain('users.manage');
+      expect(role.permissions).not.toContain('roles.manage');
+    }
+  });
+
   it('drops groups with no visible children', () => {
     expect(labels(['purchases.read'])).toEqual(['Purchase', 'Suppliers']);
     expect(labels([])).toEqual([]);
