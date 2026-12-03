@@ -4,6 +4,7 @@ import { logger } from '../lib/logger';
 import { recordAudit } from './audit';
 import { getCompanySettings } from './company-settings';
 import { emailConfigured, sendEmail } from './email';
+import { purgeAbandonedAttachments } from './message-attachments';
 import { purgeExpiredIdempotencyRecords } from '../middleware/idempotency';
 import { reconcileBalances } from './inventory';
 import { notifyLowStock, notifyPermission, usersWithPermission } from './notifications';
@@ -138,7 +139,8 @@ async function cleanup(today: Date) {
   const { count } = await prisma.notification.deleteMany({
     where: { readAt: { lt: new Date(today.getTime() - 90 * DAY_MS) } },
   });
-  return idempotency + count;
+  const attachments = await purgeAbandonedAttachments(today);
+  return idempotency + count + attachments;
 }
 
 /** Monday email to report viewers: last week's sales, payments and expenses. */

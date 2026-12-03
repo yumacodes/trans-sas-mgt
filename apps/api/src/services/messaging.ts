@@ -14,6 +14,7 @@ import { prisma } from '../lib/prisma';
 import type { AuthContext } from '../middleware/auth';
 import { assertBranchAccess, optionalBranchWhere } from '../services/branch-scope';
 import { describeSendFailure, emailConfigured, sendEmail, EMAIL_NOT_CONFIGURED } from './email';
+import { attachmentContents } from './message-attachments';
 
 /**
  * Who a message goes to, and how it is delivered.
@@ -202,7 +203,26 @@ export async function dispatchMessage(messageId: string): Promise<void> {
       orderBy: { createdAt: 'asc' },
     });
 
+    // The files are read once for the whole run. If one can't be read, nobody is sent the
+    // message without it: the recipients fail with the reason and Retry tries again.
+    let files: Awaited<ReturnType<typeof attachmentContents>> = [];
+    let filesError: string | null = null;
+    if (pending.length > 0) {
+      try {
+        files = await attachmentContents(messageId);
+      } catch (err) {
+        filesError = err instanceof AppError ? err.message : 'The attached files could not be read. Try again shortly.';
+      }
+    }
+
     for (const recipient of pending) {
+      if (filesError && recipient.email) {
+        await prisma.messageRecipient.update({
+          where: { id: recipient.id },
+          data: { status: 'failed', error: filesError },
+        });
+        continue;
+      }
       if (!recipient.email) {
         await prisma.messageRecipient.update({
           where: { id: recipient.id },
@@ -217,6 +237,7 @@ export async function dispatchMessage(messageId: string): Promise<void> {
           toName: recipient.name,
           subject: renderTemplate(message.subject, values),
           text: renderTemplate(message.body, values),
+          attachments: files,
         });
         await prisma.messageRecipient.update({
           where: { id: recipient.id },

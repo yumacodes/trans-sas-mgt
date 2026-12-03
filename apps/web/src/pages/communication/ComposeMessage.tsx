@@ -19,6 +19,7 @@ import {
 } from '@tsm/shared';
 import { applyServerErrors, Field, FormError, useIdempotencyKey } from '@/components/app/form';
 import { zodForm } from '@/lib/zodForm';
+import { AttachmentList, AttachmentPicker, useMessageAttachments } from './MessageAttachments';
 import { ConfirmDialog, FormDialog } from '@/components/app/dialogs';
 import { useOperation } from '@/components/app/OperationFeedback';
 import { Badge } from '@/components/ui/badge';
@@ -72,6 +73,7 @@ export function ComposeMessage({
   const branches = useBranchOptions();
   const roles = useRoles();
   const bodyRef = useRef<HTMLTextAreaElement | null>(null);
+  const attachments = useMessageAttachments();
 
   const form = useForm<MessageInput, unknown, Output>({
     resolver: zodForm(messageInputSchema),
@@ -128,6 +130,7 @@ export function ComposeMessage({
     filters: data.filters,
     subject: data.subject,
     body: data.body,
+    attachmentIds: attachments.ids,
     ...(selection === 'all' ? {} : { recipientIds: chosen }),
   });
 
@@ -176,6 +179,14 @@ export function ComposeMessage({
 
   const onSubmit = form.handleSubmit((data) => {
     setFormError(null);
+    if (attachments.uploading) {
+      setFormError('Wait for the files to finish uploading, then send.');
+      return;
+    }
+    if (attachments.failed) {
+      setFormError('A file could not be uploaded. Remove it, or remove it and attach it again.');
+      return;
+    }
     if (recipientTotal === 0) {
       setFormError(
         resolved && resolved.total > 0
@@ -211,11 +222,12 @@ export function ComposeMessage({
       approved.current = null;
       void queryClient.invalidateQueries({ queryKey: qk.messages });
       form.reset(DEFAULTS);
+      attachments.reset();
       setSelection('all');
       onOpenChange(false);
       onSent(message.id);
     } catch (error) {
-      if (applyServerErrors(error, form.setError)) return;
+      if (applyServerErrors(error, form.setError) && !isAttachmentError(error)) return;
       setFormError(errorMessage(error));
     }
   };
@@ -361,6 +373,10 @@ export function ComposeMessage({
             />
           </Field>
 
+          <Field label="Attachments" hint="Every recipient receives the same files.">
+            <AttachmentPicker state={attachments} />
+          </Field>
+
           <div>
             <p className="text-xs font-medium text-ink">Merge fields</p>
             <p className="mt-0.5 text-xs text-ink-muted">
@@ -423,6 +439,14 @@ export function ComposeMessage({
             <p className="mt-1 whitespace-pre-line rounded-2xl bg-surface-muted/60 p-5 text-sm text-ink">
               {preview?.body}
             </p>
+            {attachments.ids.length > 0 && (
+              <>
+                <p className="eyebrow mt-4">Attached</p>
+                <div className="mt-2">
+                  <AttachmentList files={attachments.files.filter((f) => f.status === 'ready')} />
+                </div>
+              </>
+            )}
           </DialogBody>
         </DialogContent>
       </Dialog>
@@ -441,6 +465,11 @@ export function ComposeMessage({
               <p>
                 {formatCount(resolved.withoutEmail)} of them have no email address and will be
                 skipped.
+              </p>
+            )}
+            {attachments.ids.length > 0 && (
+              <p>
+                {formatCount(attachments.ids.length)} file(s) attached to each email.
               </p>
             )}
           </div>
@@ -588,4 +617,10 @@ function RecipientReviewDialog({
       </DialogContent>
     </Dialog>
   );
+}
+
+/** Problems with the files are shown above the form, since they have no field of their own. */
+function isAttachmentError(error: unknown) {
+  const fields = (error as { fields?: Record<string, string> } | null)?.fields;
+  return Boolean(fields?.attachmentIds);
 }

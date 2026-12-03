@@ -1,7 +1,9 @@
-import { Router } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
+import multer from 'multer';
 import rateLimit from 'express-rate-limit';
 import type { Message, MessageRecipient, Prisma, UserProfile } from '@prisma/client';
 import {
+  MESSAGE_ATTACHMENT_MAX_BYTES,
   MESSAGE_MAX_RECIPIENTS,
   MESSAGE_RECIPIENT_PREVIEW_LIMIT,
   messageAudienceRequestSchema,
@@ -10,6 +12,7 @@ import {
   messageFiltersSchema,
   renderTemplate,
   uuid,
+  type MessageAttachmentDto,
   type MessageAudiencePreviewDto,
   type MessageDetailDto,
   type MessageDto,
@@ -35,6 +38,15 @@ import {
   recipientCreateData,
   resolveRecipients,
 } from '../services/messaging';
+import {
+  attachmentDtosWithLinks,
+  attachmentsByMessage,
+  attachmentsOf,
+  claimAttachments,
+  removeDraftAttachment,
+  storeDraftAttachment,
+  toAttachmentDto,
+} from '../services/message-attachments';
 
 /**
  * Communication: one composed message delivered by email to clients, staff users or
@@ -45,6 +57,7 @@ export const messagesRouter = Router();
 
 function toDto(
   row: Message & { createdBy: Pick<UserProfile, 'id' | 'fullName'> | null },
+  attachments: MessageAttachmentDto[] = [],
 ): MessageDto {
   return {
     id: row.id,
@@ -60,6 +73,7 @@ function toDto(
     createdBy: row.createdBy,
     createdAt: iso(row.createdAt),
     completedAt: row.completedAt ? iso(row.completedAt) : null,
+    attachments,
   };
 }
 
@@ -151,7 +165,8 @@ messagesRouter.get('/', requirePermission('messages.read'), async (req, res) => 
     prisma.message.findMany({ where, orderBy: sort, include, ...pageWindow(query) }),
     prisma.message.count({ where }),
   ]);
-  ok(res, rows.map(toDto), pageMeta(query, total));
+  const files = await attachmentsByMessage(rows.map((r) => r.id));
+  ok(res, rows.map((r) => toDto(r, files.get(r.id) ?? [])), pageMeta(query, total));
 });
 
 messagesRouter.get('/:id', requirePermission('messages.read'), async (req, res) => {
@@ -162,10 +177,50 @@ messagesRouter.get('/:id', requirePermission('messages.read'), async (req, res) 
   });
   if (!row) throw notFound('The message');
   const detail: MessageDetailDto = {
-    ...toDto(row),
+    ...toDto(row, await attachmentDtosWithLinks(id)),
     recipients: row.recipients.map(toRecipientDto),
   };
   ok(res, detail);
+});
+
+/* ---------- Attachments ---------- */
+
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: MESSAGE_ATTACHMENT_MAX_BYTES, files: 1 } });
+function acceptFile(req: Request, res: Response, next: NextFunction) {
+  upload.single('file')(req, res, (err: unknown) => {
+    if (!err) return next();
+    if (err instanceof multer.MulterError) {
+      const message = `Each file must be ${MESSAGE_ATTACHMENT_MAX_BYTES / 1024 / 1024} MB or smaller.`;
+      return next(new AppError('VALIDATION_FAILED', message, { file: message }));
+    }
+    next(err);
+  });
+}
+
+const uploadLimiter = rateLimit({
+  windowMs: 60 * 60_000,
+  limit: 120,
+  standardHeaders: 'draft-8',
+  legacyHeaders: false,
+  handler: (_req, _res, next) =>
+    next(new AppError('RATE_LIMITED', 'Too many files have been uploaded from here in the last hour. Wait a while and try again.')),
+});
+
+/** Uploads one file while a message is being written. It is sent only if the message is. */
+messagesRouter.post('/attachments', requirePermission('messages.send'), uploadLimiter, acceptFile, async (req, res) => {
+  const ctx = getAuth(req);
+  const file = req.file;
+  if (!file) throw new AppError('VALIDATION_FAILED', 'Choose a file to attach.', { file: 'Choose a file to attach.' });
+  const row = await storeDraftAttachment(ctx.profileId, file);
+  created(res, toAttachmentDto(row));
+});
+
+/** Removes a file from the message being written. Files already sent stay with their message. */
+messagesRouter.delete('/attachments/:id', requirePermission('messages.send'), async (req, res) => {
+  const ctx = getAuth(req);
+  const id = parse(uuid, req.params.id);
+  if (!(await removeDraftAttachment(id, ctx.profileId))) throw notFound('The file');
+  ok(res, { removed: true });
 });
 
 /** Sending reaches people outside the company, so it gets its own tighter limit. */
@@ -228,6 +283,7 @@ messagesRouter.post(
         },
         include,
       });
+      const files = await claimAttachments(tx, input.attachmentIds, ctx.profileId, row.id);
       await recordAudit(tx, actorFrom(req), {
         action: 'message.sent',
         entityType: 'message',
@@ -238,14 +294,15 @@ messagesRouter.post(
           filters: input.filters,
           recipients: deliverable.length,
           withoutEmail: resolved.length - deliverable.length,
+          attachments: files.map((f) => f.originalName),
         } as Prisma.InputJsonValue,
       });
-      return row;
+      return { row, files };
     });
 
     // Delivery continues after the response; the page follows the per-recipient progress.
-    runAfterResponse('message dispatch', dispatchMessage(message.id));
-    created(res, toDto(message));
+    runAfterResponse('message dispatch', dispatchMessage(message.row.id));
+    created(res, toDto(message.row, message.files.map((f) => toAttachmentDto(f))));
   },
 );
 
@@ -283,5 +340,5 @@ messagesRouter.post('/:id/retry', requirePermission('messages.send'), async (req
   await finaliseMessage(id);
   runAfterResponse('message dispatch', dispatchMessage(id));
   const row = await prisma.message.findUniqueOrThrow({ where: { id }, include });
-  ok(res, toDto(row));
+  ok(res, toDto(row, (await attachmentsOf(id)).map((f) => toAttachmentDto(f))));
 });

@@ -56,6 +56,17 @@ export const MESSAGE_RECIPIENT_PREVIEW_LIMIT = 200;
 export const MESSAGE_SUBJECT_MAX = 200;
 export const MESSAGE_BODY_MAX = 10_000;
 
+/**
+ * Files sent with a message. Each is uploaded on its own while composing, so one file must
+ * fit in a single request to the server (Vercel accepts about 4.5 MB per request).
+ */
+export const MESSAGE_MAX_ATTACHMENTS = 5;
+export const MESSAGE_ATTACHMENT_MAX_BYTES = 4 * 1024 * 1024;
+/** All files together, so the email stays within what mail servers accept. */
+export const MESSAGE_ATTACHMENTS_TOTAL_MAX_BYTES = 15 * 1024 * 1024;
+/** What can be attached: documents and images, never programs or scripts. */
+export const MESSAGE_ATTACHMENT_ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.ppt,.pptx';
+
 /* ---------- Merge fields ---------- */
 
 export interface MergeField {
@@ -144,6 +155,11 @@ const base = z.object({
   recipientIds: z.array(uuid).max(MESSAGE_MAX_RECIPIENTS).optional(),
   subject: requiredText('Subject', MESSAGE_SUBJECT_MAX),
   body: requiredText('Message', MESSAGE_BODY_MAX),
+  /** Files uploaded while composing (POST /messages/attachments), sent to every recipient. */
+  attachmentIds: z
+    .array(uuid)
+    .max(MESSAGE_MAX_ATTACHMENTS, `Attach up to ${MESSAGE_MAX_ATTACHMENTS} files.`)
+    .default([]),
 });
 
 /** Rejects merge fields that the chosen audience cannot fill in. */
@@ -232,6 +248,16 @@ export interface MessageDto {
   createdBy: { id: string; fullName: string } | null;
   createdAt: string;
   completedAt: string | null;
+  attachments: MessageAttachmentDto[];
+}
+
+export interface MessageAttachmentDto {
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  /** Short-lived download link; only on the message detail. */
+  url: string | null;
 }
 
 export interface MessageDetailDto extends MessageDto {

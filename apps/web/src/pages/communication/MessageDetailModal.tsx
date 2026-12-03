@@ -17,6 +17,7 @@ import { Button } from '@/components/ui/button';
 import { api, errorMessage } from '@/lib/api';
 import { formatCount, formatDateTime } from '@/lib/format';
 import { qk } from '@/lib/queryKeys';
+import { AttachmentList } from './MessageAttachments';
 
 const RECIPIENT_TONES = {
   sent: 'success',
@@ -114,6 +115,16 @@ export function MessageDetailModal({
                   Merge fields are shown here as written; each recipient received their own values.
                 </p>
               </section>
+              {message.attachments.length > 0 && (
+                <section>
+                  <h3 className="eyebrow !text-accent">Attached files ({formatCount(message.attachments.length)})</h3>
+                  <div className="mt-2">
+                    <AttachmentList
+                      files={message.attachments.map((a) => ({ key: a.id, name: a.name, size: a.sizeBytes, href: a.url }))}
+                    />
+                  </div>
+                </section>
+              )}
             </div>
           ),
         },
