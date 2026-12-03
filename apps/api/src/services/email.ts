@@ -3,6 +3,7 @@ import type { EmailConfigDto } from '@tsm/shared';
 import { env } from '../config/env';
 import { AppError } from '../lib/errors';
 import { logger } from '../lib/logger';
+import { LOGO_CID, LOGO_PNG, emailBrand, renderEmailHtml } from './email-template';
 
 /**
  * Outbound email over SMTP.
@@ -22,7 +23,7 @@ export interface EmailMessage {
   to: string;
   toName?: string | null;
   subject: string;
-  /** Plain text body. A matching HTML part is generated from it. */
+  /** Plain text body. The branded HTML part (services/email-template.ts) is built from it. */
   text: string;
   attachments?: { filename: string; content: Buffer; contentType?: string }[];
 }
@@ -82,18 +83,6 @@ export function setEmailTransportForTests(fake: Transporter | undefined) {
   transporter = fake;
 }
 
-const escapeHtml = (value: string) =>
-  value.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-
-/** Plain text to a simple, readable HTML part: paragraphs with line breaks preserved. */
-function htmlFromText(text: string): string {
-  const paragraphs = text
-    .split(/\n{2,}/)
-    .map((p) => `<p style="margin:0 0 1em">${escapeHtml(p).replace(/\n/g, '<br />')}</p>`)
-    .join('');
-  return `<div style="font-family:Helvetica,Arial,sans-serif;font-size:14px;line-height:1.55;color:#1f2933">${paragraphs}</div>`;
-}
-
 /**
  * Send one email. Throws an AppError whose message is safe to show a business user;
  * the technical cause is logged with the recipient domain only.
@@ -101,6 +90,13 @@ function htmlFromText(text: string): string {
 export async function sendEmail(message: EmailMessage): Promise<void> {
   if (!emailConfigured()) throw new AppError('SERVICE_UNAVAILABLE', EMAIL_NOT_CONFIGURED);
   const { MAIL_REPLY_TO } = env();
+  const files = message.attachments ?? [];
+  const html = renderEmailHtml({
+    subject: message.subject,
+    text: message.text,
+    attachments: files.map((f) => ({ filename: f.filename, size: f.content.length })),
+    brand: await emailBrand(),
+  });
   try {
     await getTransport().sendMail({
       from: fromHeader(),
@@ -108,8 +104,12 @@ export async function sendEmail(message: EmailMessage): Promise<void> {
       ...(MAIL_REPLY_TO ? { replyTo: MAIL_REPLY_TO } : {}),
       subject: message.subject,
       text: message.text,
-      html: htmlFromText(message.text),
-      ...(message.attachments?.length ? { attachments: message.attachments } : {}),
+      html,
+      attachments: [
+        ...files,
+        // The header logo, shown inline rather than listed as a file.
+        { filename: 'logo.png', content: LOGO_PNG, contentType: 'image/png', cid: LOGO_CID, contentDisposition: 'inline' as const },
+      ],
     });
   } catch (err) {
     logger.warn({ err, domain: message.to.split('@')[1] }, 'email delivery failed');

@@ -142,6 +142,9 @@ describe('public website routes', () => {
     expect(mail.subject).toContain(res.body.data.reference);
     expect(mail.text).toContain('Item COUCH-1: 3 unit');
     expect(mail.text).not.toContain('1500');
+    expect(mail.html).toContain('cid:brand-logo@trans-sas');
+    expect(mail.html).not.toContain('1500');
+    expect(mail.attachments).toEqual([expect.objectContaining({ cid: 'brand-logo@trans-sas', contentDisposition: 'inline' })]);
   });
 
   it('does not email again when the same form is resent', async () => {
