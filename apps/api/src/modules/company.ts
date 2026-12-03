@@ -74,6 +74,14 @@ const AUDITED_FIELDS = [
   'defaultCurrency',
 ] as const;
 
+companyRouter.get('/website-branch-options', requirePermission('company.manage'), async (_req, res) => {
+  ok(res, await prisma.branch.findMany({
+    where: { isActive: true },
+    orderBy: { name: 'asc' },
+    select: { id: true, code: true, name: true },
+  }));
+});
+
 companyRouter.put('/', requirePermission('company.manage'), async (req, res) => {
   const input = parse(companyProfileSchema, req.body);
   const { settings, ...fields } = input;
@@ -83,6 +91,16 @@ companyRouter.put('/', requirePermission('company.manage'), async (req, res) => 
   };
   await prisma.$transaction(async (tx) => {
     const before = await tx.companyProfile.findFirst();
+    if (settings.websiteReceivingBranchId &&
+      settings.websiteReceivingBranchId !== parseSettings(before?.settings).websiteReceivingBranchId &&
+      !(await tx.branch.findFirst({
+      where: { id: settings.websiteReceivingBranchId, isActive: true },
+      select: { id: true },
+    }))) {
+      throw new AppError('VALIDATION_FAILED', 'Choose an active receiving branch.', {
+        'settings.websiteReceivingBranchId': 'Choose an active receiving branch.',
+      });
+    }
     if (before) {
       await tx.companyProfile.update({ where: { id: before.id }, data });
     } else {

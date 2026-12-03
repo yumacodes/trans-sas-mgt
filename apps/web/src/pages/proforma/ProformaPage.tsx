@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { useSearchParams } from 'react-router';
 import type { ColumnDef } from '@tanstack/react-table';
 import { FileDown, Mail, Pencil, Plus } from 'lucide-react';
 import { PROFORMA_SOURCES, PROFORMA_SOURCE_LABELS, PROFORMA_STATUSES, PROFORMA_STATUS_LABELS, type ProformaDto } from '@tsm/shared';
@@ -19,6 +20,7 @@ import { ProformaDetailModal } from './ProformaDetailModal';
 import { ProformaFormDialog } from './ProformaFormDialog';
 import { usePdfActions } from '@/components/app/usePdfActions';
 import { useDeleteRecord } from '@/components/app/useDeleteRecord';
+import { WebsiteEnquiries } from './WebsiteEnquiries';
 
 export default function ProformaPage() {
   return <ProformaListView variant="all" />;
@@ -30,7 +32,19 @@ export default function ProformaPage() {
  * convert to a sale, delete while draft. This view just narrows the list to them.
  */
 export function WebsiteRequestsPage() {
-  return <ProformaListView variant="website" />;
+  const { can } = useAuth();
+  const [params, setParams] = useSearchParams();
+  if (!can('proformas.manage')) return <ProformaListView variant="website" />;
+  const showEnquiries = params.get('tab') === 'enquiries';
+  return (
+    <>
+      <nav aria-label="Website requests" className="mb-4 flex gap-2">
+        <Button aria-pressed={!showEnquiries} variant={showEnquiries ? 'outline' : 'primary'} onClick={() => setParams({})}>Quote requests</Button>
+        <Button aria-pressed={showEnquiries} variant={showEnquiries ? 'primary' : 'outline'} onClick={() => setParams({ tab: 'enquiries' })}>Contact enquiries</Button>
+      </nav>
+      {showEnquiries ? <WebsiteEnquiries /> : <ProformaListView variant="website" />}
+    </>
+  );
 }
 
 function ProformaListView({ variant }: { variant: 'all' | 'website' }) {

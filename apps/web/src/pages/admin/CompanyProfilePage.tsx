@@ -12,6 +12,7 @@ import {
   LOGO_MAX_BYTES,
   LOGO_MIME_TYPES,
   type CompanyProfileDto,
+  type BranchRef,
 } from '@tsm/shared';
 import { ConfirmDialog } from '@/components/app/dialogs';
 import { applyServerErrors, Field, FormError, FormGrid } from '@/components/app/form';
@@ -23,6 +24,7 @@ import { UnsavedChangesGuard } from '@/components/app/UnsavedChangesGuard';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { NativeSelect } from '@/components/ui/native-select';
 import { Switch } from '@/components/ui/switch';
 import { api, errorMessage } from '@/lib/api';
 import { qk } from '@/lib/queryKeys';
@@ -55,6 +57,10 @@ export default function CompanyProfilePage() {
   const query = useQuery({
     queryKey: qk.company,
     queryFn: ({ signal }) => api.get<CompanyProfileDto | null>('/company', undefined, signal),
+  });
+  const branchOptions = useQuery({
+    queryKey: [...qk.branches, 'website-options'],
+    queryFn: ({ signal }) => api.get<BranchRef[]>('/company/website-branch-options', undefined, signal),
   });
 
   const form = useForm<FormInput, unknown, FormOutput>({
@@ -95,6 +101,7 @@ export default function CompanyProfilePage() {
     );
 
   const numbering = form.watch('settings.numbering');
+  const receivingBranchId = form.watch('settings.websiteReceivingBranchId');
   const example = (prefix: string) => {
     const pad = Math.min(8, Math.max(3, Number(numbering?.padding) || 5));
     const year = numbering?.includeYear ? `${new Date().getFullYear()}-` : '';
@@ -200,6 +207,16 @@ export default function CompanyProfilePage() {
                   required
                 >
                   <Input type="number" min={1} max={365} {...form.register('settings.proformaValidityDays')} />
+                </Field>
+                <Field label="Website quote receiving branch" error={errors.settings?.websiteReceivingBranchId?.message}
+                  hint={branchOptions.isError ? 'Branch options could not be loaded.' : 'New web quotes go here. If the branch becomes inactive, new quotes go to the oldest active branch.'}>
+                  <NativeSelect {...form.register('settings.websiteReceivingBranchId', { setValueAs: (value) => value || null })}>
+                    <option value="">Oldest active branch</option>
+                    {receivingBranchId && !branchOptions.data?.some((branch) => branch.id === receivingBranchId) && (
+                      <option value={receivingBranchId}>Previously selected branch</option>
+                    )}
+                    {branchOptions.data?.map((branch) => <option key={branch.id} value={branch.id}>{branch.name} ({branch.code})</option>)}
+                  </NativeSelect>
                 </Field>
                 <Field
                   label="Expense approval limit"

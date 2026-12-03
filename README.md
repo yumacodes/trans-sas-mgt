@@ -38,8 +38,11 @@ The company website ([trans-sas-main](../trans-sas-main)) talks to the API throu
 | --- | --- |
 | `GET /public/products`, `GET /public/products/:sku` | Stock items marked **Show on website** that are active and approved. No prices, costs or stock. |
 | `POST /public/requests` | A customer's product request. Becomes a draft proforma (`source = website`, no staff author) priced from Stock Items, and notifies `proformas.manage` holders. |
+| `POST /public/enquiries` | Stores a full contact message in the staff inbox and notifies `proformas.manage` holders. A replay returns the same reference. |
 
 Only origins listed in `WEBSITE_ORIGINS` may call these routes from a browser, and they may call nothing else. A request carries a one-time `submissionKey`, so a resend returns the original reference instead of a second proforma.
+
+Set the receiving branch for website quotes under **Admin → Company Profile**. The oldest active branch is used when the setting is empty or the selected branch is inactive. Contact enquiries appear under **Website Requests → Contact enquiries**. [Preview deployment and smoke checks](apps/api/DEPLOY.md#test-both-sites-on-a-preview-branch).
 
 ### Social media
 

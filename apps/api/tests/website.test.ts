@@ -17,6 +17,7 @@ const db = vi.hoisted(() => ({
   client: { findMany: vi.fn() },
   userProfile: { findMany: vi.fn() },
   notification: { createMany: vi.fn() },
+  websiteEnquiry: { createMany: vi.fn() },
   auditLog: { create: vi.fn() },
   $queryRaw: vi.fn(),
   $transaction: vi.fn(),
@@ -63,6 +64,7 @@ beforeEach(() => {
   db.branch.findFirst.mockResolvedValue({ id: '00000000-0000-4000-8000-0000000000b1' });
   db.client.findMany.mockResolvedValue([]);
   db.userProfile.findMany.mockResolvedValue([{ id: 'u1' }, { id: 'u2' }]);
+  db.websiteEnquiry.createMany.mockReset().mockResolvedValue({ count: 1 });
   db.$queryRaw.mockResolvedValue([{ value: 7 }]);
   db.proforma.create.mockImplementation(async ({ data }: { data: { number: string } }) => ({ id: 'p1', number: data.number }));
 });
@@ -166,6 +168,11 @@ describe('public contact enquiries', () => {
     message: 'Do you stock 5 L ultrasound gel?',
   };
 
+  it('requires authentication to list stored enquiries', async () => {
+    const res = await request(app).get('/api/v1/website-enquiries');
+    expect(res.status).toBe(401);
+  });
+
   it('notifies staff with the whole message and returns a reference', async () => {
     const res = await request(app).post('/api/v1/public/enquiries').set('Origin', SITE).send(enquiry);
     expect(res.status).toBe(201);
@@ -174,13 +181,28 @@ describe('public contact enquiries', () => {
     expect(notified).toHaveLength(2);
     expect(notified[0]).toMatchObject({ type: 'website_enquiry' });
     expect(notified[0].body).toContain('Do you stock 5 L ultrasound gel?');
-    expect(notified[0].dedupeKey).toBe(`website-enquiry:${res.body.data.reference}`);
+    expect(notified[0].dedupeKey).toBe(`website-enquiry:${KEY}`);
   });
 
   it('gives a resent message the same reference', async () => {
+    db.websiteEnquiry.createMany.mockResolvedValueOnce({ count: 1 }).mockResolvedValueOnce({ count: 0 });
     const a = await request(app).post('/api/v1/public/enquiries').send(enquiry);
     const b = await request(app).post('/api/v1/public/enquiries').send(enquiry);
     expect(a.body.data.reference).toBe(b.body.data.reference);
+    expect(db.notification.createMany).toHaveBeenCalledTimes(1);
+    expect(db.auditLog.create).toHaveBeenCalledTimes(1);
+  });
+
+  it('persists the full message even when no staff can be notified', async () => {
+    db.userProfile.findMany.mockResolvedValueOnce([]);
+    const message = 'x'.repeat(4000);
+    const res = await request(app).post('/api/v1/public/enquiries').send({ ...enquiry, message });
+    expect(res.status).toBe(201);
+    expect(db.websiteEnquiry.createMany).toHaveBeenCalledWith({
+      data: [expect.objectContaining({ message, submissionKey: KEY })],
+      skipDuplicates: true,
+    });
+    expect(db.notification.createMany).not.toHaveBeenCalled();
   });
 
   it('rejects a message without the required fields', async () => {

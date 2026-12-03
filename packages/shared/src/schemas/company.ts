@@ -71,6 +71,7 @@ export const companySettingsSchema = z.object({
   pricesIncludeTax: z.boolean(),
   allowNegativeStock: z.boolean(),
   proformaValidityDays: z.coerce.number().int().min(1).max(365),
+  websiteReceivingBranchId: z.string().uuid().nullable().optional(),
   /** Expenses above this amount need expenses.approve_large. Empty means no limit. */
   expenseApprovalLimit: z
     .string()
