@@ -9,3 +9,6 @@ allowBuilds:
   prisma: true
   esbuild: true
   '@tailwindcss/oxide': true
+
+minimumReleaseAgeExclude:
+  - nodemailer@10.6.3
