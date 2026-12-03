@@ -71,6 +71,15 @@ const envSchema = z
     YOUTUBE_API_KEY: optionalEnv,
     META_ACCESS_TOKEN: optionalEnv,
 
+    /**
+     * Staff sign-in with their Marina mailbox. Accounts whose email is on this domain sign in
+     * with the mailbox password, checked over IMAP; other accounts keep their app password.
+     * Empty = off, everyone uses app passwords.
+     */
+    MARINA_SIGN_IN_DOMAIN: optionalEnv,
+    MARINA_IMAP_HOST: z.string().trim().default('imap.marinahost.app'),
+    MARINA_IMAP_PORT: z.coerce.number().int().positive().max(65535).default(993),
+
     /** Shared secret the scheduler sends to run the daily jobs. Without it they can't be triggered. */
     CRON_SECRET: optionalEnv,
   })

@@ -24,8 +24,15 @@ Set these in the Vercel project (Production), from the values in the root `.env`
 `SUPABASE_SERVICE_ROLE_KEY`, `SUPABASE_ANON_KEY`, `SUPABASE_STORAGE_BUCKET`,
 `CORS_ORIGINS` (the web app's origins), `APP_URL`, `LOG_LEVEL`, `TRUST_PROXY=1`.
 
-Optional: the `SMTP_*` / `MAIL_*` block enables the Communication module. Without it the
+Optional: the `SMTP_*` / `MAIL_*` block enables the Communication module and the
+confirmation email website customers receive after a request. In production point it at
+the `sales@trans-sas.com` Marina mailbox (`smtp.marinahost.app`, port 465). Without it the
 app runs normally and that page shows a setup notice.
+
+`MARINA_SIGN_IN_DOMAIN=trans-sas.com` makes staff with a Trans-SAS mailbox sign in with
+their Marina mailbox password (checked over IMAP at `imap.marinahost.app:993`). Accounts on
+other domains keep their app password. Before turning it on, check that each staff account's
+email is the person's real Marina mailbox, or they won't be able to sign in.
 
 `PORT` is ignored on Vercel. Copy values without the surrounding quotes used in `.env`.
 Changing a variable only takes effect on the next deployment.

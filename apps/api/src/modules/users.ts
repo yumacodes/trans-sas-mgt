@@ -26,6 +26,7 @@ import { supabaseAdmin } from '../lib/supabase';
 import { parse } from '../lib/validate';
 import { actorFrom, auditInclude, diff, recordAudit, toAuditDto } from '../services/audit';
 import { assertAdminRemains, lockAdminGuard } from '../services/admin-guard';
+import { unusablePassword, usesMarinaSignIn } from '../services/marina';
 
 export const usersRouter = Router();
 
@@ -189,9 +190,11 @@ usersRouter.post('/', idempotent, credentialLimiter, async (req, res) => {
 
   const admin = supabaseAdmin().auth.admin;
   const metadata = { full_name: input.fullName };
+  // A Trans-SAS mailbox account signs in with its Marina password; the app password is never used.
+  const marina = usesMarinaSignIn(input.email);
   const result = await admin.createUser({
     email: input.email,
-    password: DEFAULT_USER_PASSWORD,
+    password: marina ? unusablePassword() : DEFAULT_USER_PASSWORD,
     email_confirm: true,
     user_metadata: metadata,
   });
@@ -218,7 +221,7 @@ usersRouter.post('/', idempotent, credentialLimiter, async (req, res) => {
           username: input.username,
           fullName: input.fullName,
           phone: input.phone ?? null,
-          mustChangePassword: true,
+          mustChangePassword: !marina,
           roles: { create: input.roleIds.map((roleId) => ({ roleId })) },
           branches: { create: input.branchIds.map((branchId) => ({ branchId })) },
         },
@@ -228,7 +231,7 @@ usersRouter.post('/', idempotent, credentialLimiter, async (req, res) => {
         action: 'user.created',
         entityType: 'user',
         entityId: row.id,
-        summary: `User ${row.fullName} (${row.email}) created with the default password`,
+        summary: `User ${row.fullName} (${row.email}) created${marina ? ' (signs in with their Marina mailbox)' : ' with the default password'}`,
         changes: { roles: row.roles.map((r) => r.role.key), branches: row.branches.map((b) => b.branch.code) },
       });
       return row;
@@ -366,6 +369,9 @@ usersRouter.post('/:id/temporary-password', credentialLimiter, async (req, res) 
   const user = await prisma.userProfile.findUnique({ where: { id } });
   if (!user) throw notFound('The user');
   if (!user.isActive) throw invalidState('Activate this account before setting a new password.');
+  if (usesMarinaSignIn(user.email)) {
+    throw invalidState('This account signs in with its Trans-SAS mailbox password. Reset that password in Marina instead.');
+  }
   const { error } = await supabaseAdmin().auth.admin.updateUserById(user.authUserId, {
     password: DEFAULT_USER_PASSWORD,
   });

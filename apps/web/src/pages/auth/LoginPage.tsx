@@ -67,7 +67,7 @@ export default function LoginPage() {
   });
 
   return (
-    <AuthLayout title="Sign in" description="Use your username or company email address and password.">
+    <AuthLayout title="Sign in" description="Use your username or company email address. Staff with a Trans-SAS mailbox use their mailbox password.">
       <form onSubmit={onSubmit} noValidate className="space-y-4">
         {notice && (
           <div

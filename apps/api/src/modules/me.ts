@@ -9,7 +9,11 @@ import { prisma } from '../lib/prisma';
 import { ok } from '../lib/respond';
 import { parse } from '../lib/validate';
 import { actorFrom, diff, recordAudit } from '../services/audit';
+import { usesMarinaSignIn } from '../services/marina';
 import { companyLogoUrl } from './company';
+
+const MARINA_PASSWORD =
+  'You sign in with your Trans-SAS mailbox password. Change it in Marina webmail; it applies here automatically.';
 
 export const meRouter = Router();
 
@@ -40,6 +44,7 @@ async function buildMe(ctx: AuthContext): Promise<MeDto> {
     permissions: [...ctx.permissions].sort(),
     allBranches: ctx.allBranches,
     mustChangePassword: Boolean(ctx.mustChangePassword),
+    passwordManagedBy: usesMarinaSignIn(profile.email) ? 'marina' : 'app',
     company: company
       ? {
           name: company.name,
@@ -93,6 +98,7 @@ const passwordLimiter = rateLimit({
 meRouter.post('/password', passwordLimiter, async (req, res) => {
   const ctx = getAuth(req);
   const { password } = parse(newPasswordSchema, req.body);
+  if (usesMarinaSignIn(ctx.email)) throw invalidState(MARINA_PASSWORD);
   if (!ctx.mustChangePassword) throw invalidState('Your password has already been set. Change it from Account settings.');
   if (password === DEFAULT_USER_PASSWORD) {
     const message = 'Choose a password that is different from the default one.';

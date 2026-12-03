@@ -30,7 +30,7 @@ export default function AccountPage() {
       <PageHeader title="Account settings" description="Your profile and sign-in details." />
       <div className="grid gap-5 lg:grid-cols-2">
         <ProfileCard me={me} />
-        <PasswordCard email={me.user.email} />
+        {me.passwordManagedBy === 'marina' ? <MarinaPasswordCard /> : <PasswordCard email={me.user.email} />}
         <Card className="lg:col-span-2">
           <CardHeader>
             <div>
@@ -149,6 +149,25 @@ function changeFailure(code: string | undefined) {
   if (code === 'same_password')
     return fieldError('password', 'Choose a password that is different from your current one.');
   return new ApiError({ status: 400, code: 'INTERNAL', message: "We couldn't change your password. Try again." });
+}
+
+/** Accounts with a Trans-SAS mailbox sign in with the mailbox password, managed in Marina. */
+function MarinaPasswordCard() {
+  return (
+    <Card>
+      <CardHeader>
+        <div>
+          <CardTitle>Password</CardTitle>
+          <CardDescription>You sign in with your Trans-SAS mailbox password.</CardDescription>
+        </div>
+      </CardHeader>
+      <CardContent>
+        <p className="text-sm text-ink-muted">
+          To change it, change your mailbox password in Marina. The new password works here straight away.
+        </p>
+      </CardContent>
+    </Card>
+  );
 }
 
 function PasswordCard({ email }: { email: string }) {

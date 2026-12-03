@@ -119,6 +119,33 @@ async function receivingBranch(tx: Tx, configuredId?: string | null) {
   return branch?.id ?? null;
 }
 
+/**
+ * Tells the customer their request arrived, from the configured sending mailbox
+ * (sales@trans-sas.com in production). It lists what they asked for but no prices:
+ * the draft is priced and checked by staff before a proforma is issued.
+ */
+async function sendRequestConfirmation(
+  input: { name: string; email: string; delivery: string },
+  receipt: { reference: string; lines: { name: string; unit: string; quantity: string }[] },
+) {
+  const company = await prisma.companyProfile.findFirst({ select: { name: true, phone: true } });
+  const companyName = company?.name || 'Trans-SAS';
+  const items = receipt.lines.map((l) => `- ${l.name}: ${l.quantity} ${l.unit}`).join('\n');
+  await sendEmail({
+    to: input.email,
+    toName: input.name,
+    subject: `We received your request (${receipt.reference})`,
+    text: [
+      `Dear ${input.name},`,
+      'Thank you for your request. Our sales team has received it and will send you a proforma invoice with prices and availability shortly.',
+      `Your reference: ${receipt.reference}\n\nProducts requested:\n${items}`,
+      input.delivery === 'delivery' ? 'Fulfilment: delivery to the address you gave.' : 'Fulfilment: pickup in Accra.',
+      `Reply to this email if anything needs changing${company?.phone ? `, or call us on ${company.phone}` : ''}.`,
+      `Kind regards,\n${companyName} Sales`,
+    ].join('\n\n'),
+  });
+}
+
 websiteRouter.post('/requests', requestLimiter, async (req, res) => {
   const input = parse(websiteRequestSchema, req.body);
   // Honeypot filled in: a bot. Refuse without saying why.
@@ -225,9 +252,17 @@ websiteRouter.post('/requests', requestLimiter, async (req, res) => {
         link: `/website-requests?open=${proforma.id}`,
         dedupeKey: `website-request:${proforma.id}`,
       });
-      return { reference: proforma.number };
+      return {
+        reference: proforma.number,
+        lines: lines.map(({ item, quantity }) => ({ name: item.name, unit: item.unit, quantity })),
+      };
     });
-    created(res, receipt);
+    created(res, { reference: receipt.reference } satisfies WebsiteRequestReceiptDto);
+    // A replay returned earlier, so this runs once per request. The request is already stored,
+    // so a mail failure is logged, not shown to the customer as a failed request.
+    if (emailConfigured()) {
+      runAfterResponse('Website request confirmation email', sendRequestConfirmation(input, receipt));
+    }
   } catch (err) {
     // Two copies of the same submission raced; the other one won. Return its reference.
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {

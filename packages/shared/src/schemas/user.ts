@@ -79,6 +79,8 @@ export interface MeDto {
   allBranches: boolean;
   /** True while the user still has the default password and must choose their own. */
   mustChangePassword: boolean;
+  /** 'marina': the password is the Trans-SAS mailbox password and is changed in Marina. */
+  passwordManagedBy: 'marina' | 'app';
   company: { name: string; defaultCurrency: string; logoUrl: string | null } | null;
 }
 

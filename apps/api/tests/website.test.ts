@@ -8,6 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  */
 process.env.WEBSITE_ORIGINS = 'https://www.trans-sas.com';
 process.env.CORS_ORIGINS = 'https://app.trans-sas.com';
+process.env.SMTP_HOST = 'smtp.example.test';
+process.env.MAIL_FROM_EMAIL = 'sales@trans-sas.com';
 
 const db = vi.hoisted(() => ({
   stockItem: { findMany: vi.fn(), findFirst: vi.fn() },
@@ -28,6 +30,9 @@ vi.mock('@supabase/supabase-js', () => ({
 }));
 
 const { createApp } = await import('../src/app');
+const { setEmailTransportForTests } = await import('../src/services/email');
+const sendMail = vi.fn();
+setEmailTransportForTests({ sendMail } as never);
 const app = createApp();
 
 const SITE = 'https://www.trans-sas.com';
@@ -58,6 +63,7 @@ const validBody = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  sendMail.mockResolvedValue({});
   db.$transaction.mockImplementation(async (fn: (tx: typeof db) => unknown) => fn(db));
   db.proforma.findUnique.mockResolvedValue(null);
   db.companyProfile.findFirst.mockResolvedValue({ defaultCurrency: 'GHS', settings: {} });
@@ -123,6 +129,26 @@ describe('public website routes', () => {
     const notified = db.notification.createMany.mock.calls[0]![0].data;
     expect(notified).toHaveLength(2);
     expect(notified[0]).toMatchObject({ type: 'website_request', link: '/website-requests?open=p1' });
+  });
+
+  it('emails the customer a confirmation from the sales mailbox, without prices', async () => {
+    db.stockItem.findMany.mockResolvedValue([item('COUCH-1', '1500.00'), item('LAMP', '820.50')]);
+    const res = await request(app).post('/api/v1/public/requests').set('Origin', SITE).send(validBody);
+    expect(res.status).toBe(201);
+    await vi.waitFor(() => expect(sendMail).toHaveBeenCalledTimes(1));
+    const mail = sendMail.mock.calls[0]![0];
+    expect(mail.from).toBe('sales@trans-sas.com');
+    expect(mail.to).toEqual({ name: 'Ama Mensah', address: 'ama@example.com' });
+    expect(mail.subject).toContain(res.body.data.reference);
+    expect(mail.text).toContain('Item COUCH-1: 3 unit');
+    expect(mail.text).not.toContain('1500');
+  });
+
+  it('does not email again when the same form is resent', async () => {
+    db.proforma.findUnique.mockResolvedValue({ number: 'PF-2026-00003' });
+    await request(app).post('/api/v1/public/requests').send(validBody);
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(sendMail).not.toHaveBeenCalled();
   });
 
   it('refuses products that are not listed on the website', async () => {

@@ -14,6 +14,7 @@ import { prisma } from '../lib/prisma';
 import { ok } from '../lib/respond';
 import { parse } from '../lib/validate';
 import { actorFrom, recordAudit } from '../services/audit';
+import { issueSession, lockAppPassword, usesMarinaSignIn, verifyMarinaPassword } from '../services/marina';
 
 /**
  * Public sign-in endpoints. Supabase Auth remains the identity provider and checks the
@@ -62,15 +63,37 @@ async function resolveEmail(identifier: string) {
   const value = identifier.trim().toLowerCase();
   const profile = await prisma.userProfile.findUnique({
     where: isEmailIdentifier(value) ? { email: value } : { username: value },
-    select: { email: true, isActive: true },
+    select: { id: true, authUserId: true, email: true, isActive: true, mustChangePassword: true },
   });
   return profile;
+}
+
+type LoginProfile = NonNullable<Awaited<ReturnType<typeof resolveEmail>>>;
+
+/** A Trans-SAS mailbox account: Marina checks the password, then the API opens the session. */
+async function marinaLogin(profile: LoginProfile, password: string): Promise<LoginResultDto> {
+  if (!profile.isActive) {
+    throw new AppError(
+      'ACCOUNT_INACTIVE',
+      'Your account has been deactivated. Contact your administrator if you believe this is a mistake.',
+    );
+  }
+  if (!(await verifyMarinaPassword(profile.email, password))) {
+    throw new AppError('INVALID_CREDENTIALS', INVALID_CREDENTIALS);
+  }
+  // Every sign-in replaces the app password, so it can never be used around Marina.
+  await lockAppPassword(profile.authUserId);
+  if (profile.mustChangePassword) {
+    await prisma.userProfile.update({ where: { id: profile.id }, data: { mustChangePassword: false } });
+  }
+  return issueSession(profile.email);
 }
 
 authRouter.post('/login', loginLimiter, async (req, res) => {
   const { identifier, password } = parse(loginSchema, req.body);
   const profile = await resolveEmail(identifier);
   if (!profile) throw new AppError('INVALID_CREDENTIALS', INVALID_CREDENTIALS);
+  if (usesMarinaSignIn(profile.email)) return ok(res, await marinaLogin(profile, password));
 
   const { data, error } = await publicAuthClient().auth.signInWithPassword({
     email: profile.email,
@@ -118,7 +141,7 @@ authRouter.post('/forgot-password', resetLimiter, async (req, res) => {
     where: { email, username, isActive: true },
     select: { id: true, fullName: true, email: true },
   });
-  if (profile) {
+  if (profile && !usesMarinaSignIn(profile.email)) {
     try {
       await prisma.$transaction(async (tx) => {
         const open = await tx.passwordResetRequest.findFirst({ where: { userId: profile.id, resolvedAt: null } });
