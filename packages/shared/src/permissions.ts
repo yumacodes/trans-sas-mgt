@@ -17,6 +17,7 @@ export const PERMISSION_GROUPS = {
   reports: { label: 'Reports' },
   communication: { label: 'Communication' },
   social: { label: 'Social Media' },
+  leave: { label: 'Leave' },
   admin: { label: 'Administration' },
 } as const;
 
@@ -83,6 +84,11 @@ export const PERMISSION_DEFINITIONS = {
     description: 'Add social media accounts and posts, record figures and pull them from the platforms',
   },
 
+  'leave.approve': {
+    group: 'leave',
+    description: 'See every leave request and approve or reject them (staff can always request their own)',
+  },
+
   'reports.view': { group: 'reports', description: 'View operational reports' },
   'reports.financial': { group: 'reports', description: 'View financial reports' },
 
@@ -116,6 +122,7 @@ export const SYSTEM_ROLES = {
   frontDeskPersonnel: 'front_desk_personnel',
   support: 'support',
   socialMedia: 'social_media',
+  logisticsTechnical: 'logistics_technical',
 } as const;
 
 export type SystemRole = (typeof SYSTEM_ROLES)[keyof typeof SYSTEM_ROLES];
@@ -225,6 +232,15 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
     name: 'Social Media',
     description: 'Tracks the company social media accounts, posts and their figures. No business records.',
     permissions: ['social.read', 'social.manage'],
+  },
+  logistics_technical: {
+    name: 'Logistics & Technical',
+    description: 'Deliveries, waybills, stock movements and goods receiving in assigned branches.',
+    permissions: [
+      'dashboard.view', 'branches.read', 'clients.read', 'stock_items.read', 'inventory.read',
+      'inventory.adjust', 'inventory.transfer', 'purchases.read', 'purchases.receive', 'sales.read',
+      'waybills.read', 'waybills.manage', 'acceptance.read',
+    ],
   },
 };
 

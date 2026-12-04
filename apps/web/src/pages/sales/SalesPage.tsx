@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { ColumnDef } from '@tanstack/react-table';
 import { Pencil, Plus, FileDown } from 'lucide-react';
-import { SALE_STATUSES, SALE_STATUS_LABELS, type SaleDto } from '@tsm/shared';
+import { isActiveSale, SALE_STATUSES, SALE_STATUS_LABELS, type SaleDto } from '@tsm/shared';
 import { useAuth } from '@/auth/AuthProvider';
 import { DateRangeFilter } from '@/components/app/DateRangeFilter';
 import { BranchFilter } from '@/components/app/BranchControls';
@@ -60,7 +60,7 @@ export default function SalesPage() {
       header: 'Balance',
       meta: right,
       cell: ({ row }) =>
-        row.original.status === 'confirmed' ? formatMoney(row.original.balance, row.original.currency) : '—',
+        isActiveSale(row.original.status) ? formatMoney(row.original.balance, row.original.currency) : '—',
     },
     {
       id: 'status',

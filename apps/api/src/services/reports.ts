@@ -11,6 +11,8 @@ import {
   type ReportKey,
   type ReportQuery,
   type ReportRow,
+  PURCHASE_OPEN_STATUSES,
+  SALE_ACTIVE_STATUSES,
 } from '@tsm/shared';
 import type { AuthContext } from '../middleware/auth';
 import { assertBranchAccess } from './branch-scope';
@@ -91,7 +93,7 @@ async function averageCosts() {
 const builders: Record<ReportKey, (s: Scope) => Promise<Built>> = {
   async sales(s) {
     const sales = await prisma.sale.findMany({
-      where: { ...s.branch, status: 'confirmed', saleDate: dateRange(s) },
+      where: { ...s.branch, status: { in: [...SALE_ACTIVE_STATUSES] }, saleDate: dateRange(s) },
       include: { branch: { select: { code: true } }, payments: { where: { status: 'posted' }, select: { amount: true } } },
       orderBy: { saleDate: 'asc' },
       take: LIMIT,
@@ -198,8 +200,8 @@ const builders: Record<ReportKey, (s: Scope) => Promise<Built>> = {
       currency: t.currency,
       total: money(t.total),
     }));
-    const decided = tenders.filter((t) => t.status === 'awarded' || t.status === 'not_awarded');
-    const won = tenders.filter((t) => t.status === 'awarded').length;
+    const decided = tenders.filter((t) => ['awarded', 'accepted', 'not_awarded', 'rejected'].includes(t.status));
+    const won = tenders.filter((t) => t.status === 'awarded' || t.status === 'accepted').length;
     return {
       notes: [
         'Price schedules by schedule date, whatever their status. A schedule is not a sale.',
@@ -354,7 +356,7 @@ const builders: Record<ReportKey, (s: Scope) => Promise<Built>> = {
       where: { ...s.optionalBranch, status: 'active' },
       include: {
         sales: {
-          where: { status: 'confirmed', saleDate: dateRange(s) },
+          where: { status: { in: [...SALE_ACTIVE_STATUSES] }, saleDate: dateRange(s) },
           select: { currency: true, total: true, payments: { where: { status: 'posted' }, select: { amount: true } } },
         },
       },
@@ -394,7 +396,7 @@ const builders: Record<ReportKey, (s: Scope) => Promise<Built>> = {
   async 'outstanding-balances'(s) {
     const today = new Date(new Date().toISOString().slice(0, 10));
     const sales = await prisma.sale.findMany({
-      where: { ...s.branch, status: 'confirmed' },
+      where: { ...s.branch, status: { in: [...SALE_ACTIVE_STATUSES] } },
       include: { payments: { where: { status: 'posted' }, select: { amount: true } }, branch: { select: { code: true } } },
       orderBy: { saleDate: 'asc' },
       take: LIMIT,
@@ -431,7 +433,7 @@ const builders: Record<ReportKey, (s: Scope) => Promise<Built>> = {
       orderBy: { name: 'asc' },
     });
     const [sales, payments, expenses] = await Promise.all([
-      prisma.sale.groupBy({ by: ['branchId', 'currency'], where: { status: 'confirmed', saleDate: range }, _sum: { total: true }, _count: true }),
+      prisma.sale.groupBy({ by: ['branchId', 'currency'], where: { status: { in: [...SALE_ACTIVE_STATUSES] }, saleDate: range }, _sum: { total: true }, _count: true }),
       prisma.payment.groupBy({ by: ['branchId', 'currency'], where: { status: 'posted', paymentDate: range }, _sum: { amount: true } }),
       prisma.expense.groupBy({ by: ['branchId', 'currency'], where: { status: 'approved', kind: 'general', transactionDate: range }, _sum: { amount: true } }),
     ]);
@@ -465,7 +467,7 @@ const builders: Record<ReportKey, (s: Scope) => Promise<Built>> = {
   async 'income-statement'(s) {
     const range = dateRange(s);
     const [sales, expenses, cogsRows, company] = await Promise.all([
-      prisma.sale.groupBy({ by: ['currency'], where: { ...s.branch, status: 'confirmed', saleDate: range }, _sum: { subtotal: true } }),
+      prisma.sale.groupBy({ by: ['currency'], where: { ...s.branch, status: { in: [...SALE_ACTIVE_STATUSES] }, saleDate: range }, _sum: { subtotal: true } }),
       prisma.expense.groupBy({ by: ['currency', 'category'], where: { ...s.optionalBranch, status: 'approved', kind: 'general', transactionDate: range }, _sum: { amount: true } }),
       prisma.$queryRaw<{ currency: string; cost: Prisma.Decimal | null; uncosted: bigint }[]>`
         SELECT s.currency,
@@ -473,7 +475,7 @@ const builders: Record<ReportKey, (s: Scope) => Promise<Built>> = {
                COUNT(*) FILTER (WHERE m."unitCost" IS NULL) AS uncosted
         FROM stock_movements m
         JOIN sales s ON s.id = m."sourceId"::uuid
-        WHERE m."sourceType" = 'sale' AND m.type = 'sale_issue' AND s.status = 'confirmed'
+        WHERE m."sourceType" = 'sale' AND m.type = 'sale_issue' AND s.status IN ('confirmed', 'accepted')
           ${s.branchIds ? Prisma.sql`AND s."branchId" IN (${Prisma.join(s.branchIds.map((id) => Prisma.sql`${id}::uuid`))})` : Prisma.empty}
           ${s.from ? Prisma.sql`AND s."saleDate" >= ${s.from}` : Prisma.empty}
           ${s.to ? Prisma.sql`AND s."saleDate" <= ${s.to}` : Prisma.empty}
@@ -515,8 +517,8 @@ const builders: Record<ReportKey, (s: Scope) => Promise<Built>> = {
   async 'tax-summary'(s) {
     const range = dateRange(s);
     const [salesTax, purchaseTax] = await Promise.all([
-      prisma.sale.groupBy({ by: ['currency'], where: { ...s.branch, status: 'confirmed', saleDate: range }, _sum: { taxAmount: true, subtotal: true }, _count: true }),
-      prisma.purchase.groupBy({ by: ['currency'], where: { ...s.branch, status: { in: ['ordered', 'partially_received', 'received'] }, purchaseDate: range }, _sum: { taxAmount: true, subtotal: true }, _count: true }),
+      prisma.sale.groupBy({ by: ['currency'], where: { ...s.branch, status: { in: [...SALE_ACTIVE_STATUSES] }, saleDate: range }, _sum: { taxAmount: true, subtotal: true }, _count: true }),
+      prisma.purchase.groupBy({ by: ['currency'], where: { ...s.branch, status: { in: [...PURCHASE_OPEN_STATUSES, 'received'] }, purchaseDate: range }, _sum: { taxAmount: true, subtotal: true }, _count: true }),
     ]);
     const rows: ReportRow[] = [
       ...salesTax.map((r) => ({ kind: 'Tax charged on sales', currency: r.currency, documents: r._count, taxable: money(r._sum.subtotal), tax: money(r._sum.taxAmount) })),

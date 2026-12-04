@@ -2,11 +2,12 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Ban, Banknote, CheckCircle2, Pencil, Printer, Truck } from 'lucide-react';
-import type { SaleDto, WaybillDto } from '@tsm/shared';
+import { isActiveSale, type ResponseStatus, type SaleDto, type WaybillDto } from '@tsm/shared';
 import { useAuth } from '@/auth/AuthProvider';
 import { AttachmentsPanel } from '@/components/app/AttachmentsPanel';
 import { DocumentEmailComposer } from '@/components/app/DocumentEmailComposer';
 import { ConfirmDialog, ReasonDialog } from '@/components/app/dialogs';
+import { ResponseActions } from '@/components/app/ResponseActions';
 import { EntityHistory } from '@/components/app/EntityHistory';
 import { useOperation } from '@/components/app/OperationFeedback';
 import { DetailList, RecordModal } from '@/components/app/RecordModal';
@@ -42,6 +43,7 @@ export function SaleDetailModal({ saleId, onOpenChange, onEdit }: Props) {
     enabled: Boolean(saleId),
   });
   const s = query.data;
+  const active = Boolean(s && isActiveSale(s.status));
 
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: qk.sales });
@@ -75,6 +77,20 @@ export function SaleDetailModal({ saleId, onOpenChange, onEdit }: Props) {
     }
   };
 
+  const respond = async (status: ResponseStatus, reason?: string) => {
+    if (!s) return;
+    try {
+      await run(() => api.post<SaleDto>(`/sales/${s.id}/response`, { status, reason }), {
+        optimistic: () =>
+          patchRecord<SaleDto>(queryClient, qk.sales, s.id, { status, ...(reason ? { cancelReason: reason } : {}) }),
+        success: (sale) => `Sale ${sale.number} marked ${status}`,
+      });
+      refresh();
+    } catch {
+      // The error dialog already explained the failure.
+    }
+  };
+
   const makeWaybill = async () => {
     if (!s) return;
     try {
@@ -101,7 +117,7 @@ export function SaleDetailModal({ saleId, onOpenChange, onEdit }: Props) {
           { label: 'From price schedule', value: s.tender?.number },
           { label: 'Prepared by', value: s.preparedBy },
           { label: 'Address', value: s.customerAddress, wide: true },
-          ...(s.cancelReason ? [{ label: 'Cancelled because', value: s.cancelReason, wide: true }] : []),
+          ...(s.cancelReason ? [{ label: s.status === 'rejected' ? 'Rejected because' : 'Cancelled because', value: s.cancelReason, wide: true }] : []),
         ]}
       />
       <div className="overflow-x-auto rounded-2xl border border-border">
@@ -214,17 +230,26 @@ export function SaleDetailModal({ saleId, onOpenChange, onEdit }: Props) {
                   </Button>
                 </>
               )}
-              {s.status === 'confirmed' && can('waybills.manage') && (
+              {canManage && s.status === 'confirmed' && (
+                <ResponseActions
+                  record="sale"
+                  canReject={can('sales.cancel')}
+                  acceptNote="Record that the client accepted the sale. It keeps working as a confirmed sale."
+                  rejectNote="Its stock will be returned to the branch, as with a cancellation. Reverse any payments and cancel any waybills first."
+                  onRespond={respond}
+                />
+              )}
+              {active && can('waybills.manage') && (
                 <Button variant="secondary" onClick={() => void makeWaybill()}>
                   <Truck aria-hidden /> Make waybill
                 </Button>
               )}
-              {s.status === 'confirmed' && can('payments.record') && Number(s.balance) > 0 && (
+              {active && can('payments.record') && Number(s.balance) > 0 && (
                 <Button variant="secondary" onClick={() => setPaying(true)}>
                   <Banknote aria-hidden /> Record payment
                 </Button>
               )}
-              {s.status !== 'cancelled' && can('sales.cancel') && (
+              {s.status !== 'cancelled' && s.status !== 'rejected' && can('sales.cancel') && (
                 <Button variant="secondary" onClick={() => setCancelling(true)}>
                   <Ban aria-hidden /> Cancel sale
                 </Button>
@@ -249,7 +274,7 @@ export function SaleDetailModal({ saleId, onOpenChange, onEdit }: Props) {
         onOpenChange={setCancelling}
         title="Cancel this sale?"
         description={
-          s?.status === 'confirmed'
+          s && isActiveSale(s.status)
             ? 'Its stock will be returned to the branch. A cancelled sale stays in the history.'
             : 'A cancelled sale stays in the history.'
         }

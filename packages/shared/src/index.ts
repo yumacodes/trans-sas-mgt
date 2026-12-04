@@ -21,3 +21,4 @@ export * from './schemas/purchase';
 export * from './schemas/report';
 export * from './schemas/website';
 export * from './schemas/social';
+export * from './schemas/leave';

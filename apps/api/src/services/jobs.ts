@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma';
+import { SALE_ACTIVE_STATUSES } from '@tsm/shared';
 import { logger } from '../lib/logger';
 import { recordAudit } from './audit';
 import { getCompanySettings } from './company-settings';
@@ -71,7 +72,7 @@ async function tenderDeadlines(today: Date) {
 /** Confirmed sales past their due date with money still owing. */
 async function overduePayments(today: Date) {
   const sales = await prisma.sale.findMany({
-    where: { status: 'confirmed', dueDate: { lt: today } },
+    where: { status: { in: [...SALE_ACTIVE_STATUSES] }, dueDate: { lt: today } },
     include: { payments: { where: { status: 'posted' }, select: { amount: true } } },
   });
   const overdue = sales.filter((s) => saleBalance(s.total, s.payments).balance.gt(0));
@@ -150,7 +151,7 @@ async function weeklySummary(today: Date) {
   const [sales, payments, expenses, lowStock] = await Promise.all([
     prisma.sale.groupBy({
       by: ['currency'],
-      where: { status: 'confirmed', saleDate: { gte: from, lt: today } },
+      where: { status: { in: [...SALE_ACTIVE_STATUSES] }, saleDate: { gte: from, lt: today } },
       _sum: { total: true },
       _count: true,
     }),

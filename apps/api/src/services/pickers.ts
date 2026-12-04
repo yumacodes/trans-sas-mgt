@@ -1,6 +1,7 @@
 import type { Request } from 'express';
 import { z } from 'zod';
 import type { ProformaCustomerOptionDto, ProformaItemOptionDto } from '@tsm/shared';
+import { SALE_ACTIVE_STATUSES } from '@tsm/shared';
 import { can, getAuth, type AuthContext } from '../middleware/auth';
 import { prisma, type Tx } from '../lib/prisma';
 import { decimalString } from '../lib/serialize';
@@ -104,7 +105,7 @@ export async function lastPrices(ctx: AuthContext, clientId: string) {
   const rows = await prisma.saleItem.findMany({
     where: {
       stockItemId: { not: null },
-      sale: { clientId, status: 'confirmed', ...(ctx.allBranches ? {} : { branchId: { in: [...ctx.branchIds] } }) },
+      sale: { clientId, status: { in: [...SALE_ACTIVE_STATUSES] }, ...(ctx.allBranches ? {} : { branchId: { in: [...ctx.branchIds] } }) },
     },
     select: { stockItemId: true, unitPrice: true, sale: { select: { number: true, saleDate: true, currency: true } } },
     orderBy: { sale: { saleDate: 'desc' } },

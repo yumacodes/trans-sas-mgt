@@ -2,7 +2,10 @@ import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import {
+  documentResponseSchema,
+  SALE_ACTIVE_STATUSES,
   uuid,
+  WAYBILL_DELIVERED_STATUSES,
   waybillDeliverSchema,
   waybillInputSchema,
   waybillListQuerySchema,
@@ -112,7 +115,9 @@ async function checkAgainstSale(tx: Tx, ctx: AuthContext, input: Input, exceptWa
   await tx.$queryRaw`SELECT id FROM sales WHERE id = ${saleId}::uuid FOR UPDATE`;
   const sale = await tx.sale.findUnique({ where: { id: saleId }, include: { items: true } });
   if (!sale || !canAccessBranch(ctx, sale.branchId)) throw notFound('The sale');
-  if (sale.status !== 'confirmed') throw invalidState('A waybill can only be made for a confirmed sale.');
+  if (!(SALE_ACTIVE_STATUSES as readonly string[]).includes(sale.status)) {
+    throw invalidState('A waybill can only be made for a confirmed sale.');
+  }
   const already = await deliveredBySaleLine(tx, saleId, exceptWaybillId);
   const lines = new Map(sale.items.map((i) => [i.id, i]));
   const onThisWaybill = new Map<string, Prisma.Decimal>();
@@ -375,13 +380,50 @@ waybillsRouter.post('/:id/deliver', requirePermission('waybills.manage'), async 
   ok(res, toDto(row));
 });
 
+/**
+ * The client's answer to delivered goods. This records what they said; it moves no stock,
+ * so goods that come back are booked in with a stock adjustment.
+ */
+waybillsRouter.post('/:id/response', requirePermission('waybills.manage'), async (req, res) => {
+  const ctx = getAuth(req);
+  const id = parse(uuid, req.params.id);
+  const { status, reason } = parse(documentResponseSchema, req.body);
+  const row = await prisma.$transaction(async (tx) => {
+    const before = await loadWaybill(tx, id);
+    if (before.status === status) return before;
+    if (!(WAYBILL_DELIVERED_STATUSES as readonly string[]).includes(before.status)) {
+      throw invalidState('Mark the waybill delivered before recording the client’s answer.');
+    }
+    const claimed = await tx.waybill.updateMany({ where: { id, status: before.status }, data: { status } });
+    if (claimed.count === 0) throw invalidState('This waybill was just changed. Reopen it and try again.');
+    const label = status === 'accepted' ? 'accepted' : `rejected: ${reason}`;
+    await recordAudit(tx, actorFrom(req), {
+      action: `waybill.${status}`,
+      entityType: 'waybill',
+      entityId: id,
+      summary: `Waybill ${before.number} ${label}`,
+    });
+    await notify(tx, before.createdById === ctx.profileId ? [] : [before.createdById], {
+      type: 'delivery',
+      title: `The client ${status} waybill ${before.number}`,
+      body: status === 'rejected' ? reason : undefined,
+      link: `/waybills?open=${id}`,
+      dedupeKey: `${status}:${id}`,
+    });
+    return loadWaybill(tx, id);
+  });
+  ok(res, toDto(row));
+});
+
 waybillsRouter.post('/:id/cancel', requirePermission('waybills.manage'), async (req, res) => {
   const ctx = getAuth(req);
   const id = parse(uuid, req.params.id);
   const row = await prisma.$transaction(async (tx) => {
     const before = await loadWaybill(tx, id);
     if (before.status === 'cancelled') return before;
-    if (before.status === 'delivered') throw invalidState('A delivered waybill cannot be cancelled.');
+    if ((WAYBILL_DELIVERED_STATUSES as readonly string[]).includes(before.status)) {
+      throw invalidState('A delivered waybill cannot be cancelled.');
+    }
     const claimed = await tx.waybill.updateMany({
       where: { id, status: before.status },
       data: { status: 'cancelled', stockIssued: false },
@@ -424,7 +466,9 @@ waybillsRouter.post('/from-sale/:saleId', requirePermission('waybills.manage'), 
       include: { items: { orderBy: { position: 'asc' } } },
     });
     if (!sale || !canAccessBranch(ctx, sale.branchId)) throw notFound('The sale');
-    if (sale.status !== 'confirmed') throw invalidState('A waybill can only be made for a confirmed sale.');
+    if (!(SALE_ACTIVE_STATUSES as readonly string[]).includes(sale.status)) {
+    throw invalidState('A waybill can only be made for a confirmed sale.');
+  }
     const already = await deliveredBySaleLine(tx, saleId);
     const lines = sale.items
       .map((i) => ({ line: i, remaining: new Prisma.Decimal(i.quantity).minus(already.get(i.id) ?? 0) }))

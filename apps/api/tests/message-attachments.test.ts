@@ -1,6 +1,7 @@
 import { SignJWT } from 'jose';
 import request from 'supertest';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import type * as StorageModule from '../src/services/storage';
 
 /**
  * Files sent with Communication messages: uploaded while composing, claimed when the
@@ -28,7 +29,7 @@ const storage = vi.hoisted(() => ({
   signedUrl: vi.fn(),
 }));
 vi.mock('../src/services/storage', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../src/services/storage')>()),
+  ...(await importOriginal<typeof StorageModule>()),
   ...storage,
 }));
 

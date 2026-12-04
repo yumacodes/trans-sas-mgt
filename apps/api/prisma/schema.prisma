@@ -70,6 +70,8 @@ model UserProfile {
   socialAccounts        SocialAccount[]
   socialPosts           SocialPost[]
   socialAccountFigures  SocialAccountSnapshot[]
+  leaveRequests         LeaveRequest[]          @relation("LeaveRequestedBy")
+  decidedLeaveRequests  LeaveRequest[]          @relation("LeaveDecidedBy")
   socialPostFigures     SocialPostSnapshot[]
 
   @@index([isActive])
@@ -770,6 +772,8 @@ model Expense {
 enum TenderStatus {
   draft
   submitted
+  accepted
+  rejected
   awarded
   not_awarded
   cancelled
@@ -842,6 +846,8 @@ model TenderItem {
 enum AcceptanceStatus {
   draft
   issued
+  accepted
+  rejected
   cancelled
 }
 
@@ -886,6 +892,8 @@ model AcceptanceLetter {
 enum SaleStatus {
   draft
   confirmed
+  accepted
+  rejected
   cancelled
 }
 
@@ -957,6 +965,8 @@ enum WaybillStatus {
   draft
   dispatched
   delivered
+  accepted
+  rejected
   cancelled
 }
 
@@ -1057,8 +1067,8 @@ enum StockApproval {
 
 /// In-app notice for one user. `dedupeKey` keeps a repeated event from notifying twice.
 model WebsiteEnquiry {
-  id            String   @id @default(uuid()) @db.Uuid
-  submissionKey String   @unique @map("submission_key")
+  id            String    @id @default(uuid()) @db.Uuid
+  submissionKey String    @unique @map("submission_key")
   reference     String
   name          String
   organisation  String?
@@ -1123,6 +1133,8 @@ model Supplier {
 enum PurchaseStatus {
   draft
   ordered
+  accepted
+  rejected
   partially_received
   received
   cancelled
@@ -1345,4 +1357,45 @@ model SocialPostSnapshot {
 
   @@unique([postId, day])
   @@map("social_post_snapshots")
+}
+
+enum LeaveType {
+  annual
+  sick
+  maternity
+  paternity
+  compassionate
+  study
+  unpaid
+  other
+}
+
+enum LeaveStatus {
+  pending
+  approved
+  rejected
+  cancelled
+}
+
+/// A member of staff's request for time off. Only leave.approve holders decide on it.
+model LeaveRequest {
+  id           String      @id @default(uuid()) @db.Uuid
+  userId       String      @db.Uuid
+  type         LeaveType
+  startDate    DateTime    @db.Date
+  endDate      DateTime    @db.Date
+  reason       String
+  status       LeaveStatus @default(pending)
+  decidedById  String?     @db.Uuid
+  decidedAt    DateTime?   @db.Timestamptz(6)
+  decisionNote String?
+  createdAt    DateTime    @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime    @updatedAt @db.Timestamptz(6)
+
+  user      UserProfile  @relation("LeaveRequestedBy", fields: [userId], references: [id], onDelete: Cascade)
+  decidedBy UserProfile? @relation("LeaveDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+
+  @@index([userId, startDate])
+  @@index([status, startDate])
+  @@map("leave_requests")
 }

@@ -339,6 +339,9 @@ tendersRouter.patch('/:id/status', requirePermission('tenders.manage'), async (r
     if (status === 'draft' && before.status !== 'draft') {
       throw invalidState('A price schedule that has been submitted cannot go back to draft.');
     }
+    if ((status === 'accepted' || status === 'rejected') && !['submitted', 'accepted', 'rejected'].includes(before.status)) {
+      throw invalidState('Only a submitted price schedule can be marked accepted or rejected.');
+    }
     const updated = await tx.tender.update({ where: { id }, data: { status }, include });
     await recordAudit(tx, actorFrom(req), {
       action: 'tender.status_changed',

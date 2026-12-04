@@ -309,7 +309,9 @@ acceptanceLettersRouter.post('/from-tender/:tenderId', requirePermission('accept
   const ctx = getAuth(req);
   const tender = await prisma.tender.findUnique({ where: { id: parse(uuid, req.params.tenderId) } });
   if (!tender || !canAccessBranch(ctx, tender.branchId)) throw notFound('The price schedule');
-  if (tender.status !== 'awarded') throw invalidState('Only an awarded price schedule can have an acceptance letter.');
+  if (tender.status !== 'awarded' && tender.status !== 'accepted') {
+    throw invalidState('Only an awarded or accepted price schedule can have an acceptance letter.');
+  }
   const letter = await draftLetter(req, {
     branchId: tender.branchId,
     clientId: tender.clientId,
@@ -329,7 +331,9 @@ acceptanceLettersRouter.post('/from-waybill/:waybillId', requirePermission('acce
     include: { sale: { select: { number: true, tenderId: true } } },
   });
   if (!waybill || !canAccessBranch(ctx, waybill.branchId)) throw notFound('The waybill');
-  if (waybill.status !== 'delivered') throw invalidState('Only a delivered waybill can have an acceptance letter.');
+  if (waybill.status !== 'delivered' && waybill.status !== 'accepted') {
+    throw invalidState('Only a delivered waybill the client has not rejected can have an acceptance letter.');
+  }
   const letter = await draftLetter(req, {
     branchId: waybill.branchId,
     clientId: waybill.clientId,
@@ -350,6 +354,9 @@ acceptanceLettersRouter.patch('/:id/status', requirePermission('acceptance.manag
     if (before.status === status) return before;
     if (before.status === 'cancelled') throw invalidState('A cancelled letter cannot be reopened. Create a new one instead.');
     if (status === 'draft') throw invalidState('An issued letter cannot go back to draft.');
+    if ((status === 'accepted' || status === 'rejected') && before.status === 'draft') {
+      throw invalidState('Issue the letter before marking it accepted or rejected.');
+    }
     const updated = await tx.acceptanceLetter.update({ where: { id }, data: { status }, include });
     await recordAudit(tx, actorFrom(req), {
       action: 'acceptance.status_changed',

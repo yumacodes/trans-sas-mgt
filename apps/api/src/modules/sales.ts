@@ -1,8 +1,13 @@
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import { Prisma } from '@prisma/client';
 import { z } from 'zod';
 import {
   calculateProformaTotals,
+  documentResponseSchema,
+  SALE_ACTIVE_STATUSES,
+  SALE_CLOSED_STATUSES,
+  SALE_STATUS_LABELS,
+  TENDER_WON_STATUSES,
   saleCancelSchema,
   saleInputSchema,
   saleListQuerySchema,
@@ -12,7 +17,7 @@ import {
 } from '@tsm/shared';
 import { getAuth, requirePermission, type AuthContext } from '../middleware/auth';
 import { idempotent } from '../middleware/idempotency';
-import { AppError, invalidState, notFound } from '../lib/errors';
+import { AppError, forbidden, invalidState, notFound } from '../lib/errors';
 import { orderBy, pageMeta, pageWindow } from '../lib/pagination';
 import { prisma, type Db, type Tx } from '../lib/prisma';
 import { created, ok } from '../lib/respond';
@@ -214,7 +219,7 @@ async function salePdf(sale: SaleDto) {
     heading: 'SALES',
     subheading: 'INVOICE',
     documentTitle: 'Sales Invoice',
-    statusLabel: sale.status === 'confirmed' ? 'Confirmed' : sale.status === 'draft' ? 'Draft' : 'Cancelled',
+    statusLabel: SALE_STATUS_LABELS[sale.status],
   });
 }
 
@@ -383,8 +388,9 @@ salesRouter.post('/:id/confirm', requirePermission('sales.manage'), async (req, 
   const id = parse(uuid, req.params.id);
   const row = await prisma.$transaction(async (tx) => {
     const before = await loadSale(tx, id);
-    if (before.status === 'confirmed') return before; // A retry must not issue stock twice.
-    if (before.status !== 'draft') throw invalidState('A cancelled sale cannot be confirmed.');
+    // A retry must not issue stock twice.
+    if ((SALE_ACTIVE_STATUSES as readonly string[]).includes(before.status)) return before;
+    if (before.status !== 'draft') throw invalidState(`A ${before.status} sale cannot be confirmed.`);
     const claimed = await tx.sale.updateMany({
       where: { id, status: 'draft' },
       data: { status: 'confirmed', confirmedAt: new Date() },
@@ -426,24 +432,33 @@ salesRouter.post('/:id/confirm', requirePermission('sales.manage'), async (req, 
   ok(res, toDto(row));
 });
 
-salesRouter.post('/:id/cancel', requirePermission('sales.cancel'), async (req, res) => {
+/**
+ * Ends a sale: cancelled by the company, or rejected by the client. Either way any stock it
+ * issued comes back, and a sale with payments or waybills has to be unwound first.
+ */
+async function closeSale(req: Request, id: string, target: 'cancelled' | 'rejected', reason: string) {
   const ctx = getAuth(req);
-  const id = parse(uuid, req.params.id);
-  const { reason } = parse(saleCancelSchema, req.body);
-  const row = await prisma.$transaction(async (tx) => {
+  return prisma.$transaction(async (tx) => {
     const before = await loadSale(tx, id);
-    if (before.status === 'cancelled') return before;
+    if (before.status === target) return before;
+    if ((SALE_CLOSED_STATUSES as readonly string[]).includes(before.status)) {
+      throw invalidState(`This sale is already ${SALE_STATUS_LABELS[before.status].toLowerCase()}.`);
+    }
+    if (target === 'rejected' && before.status === 'draft') {
+      throw invalidState('Confirm the sale before marking it rejected. A draft can simply be deleted.');
+    }
+    const verb = target === 'cancelled' ? 'cancelling' : 'rejecting';
     if (before.payments.length > 0) {
-      throw invalidState('This sale has payments. Reverse them before cancelling it.');
+      throw invalidState(`This sale has payments. Reverse them before ${verb} it.`);
     }
     const openWaybills = await tx.waybill.count({ where: { saleId: id, status: { not: 'cancelled' } } });
-    if (openWaybills > 0) throw invalidState('This sale has waybills. Cancel them before cancelling the sale.');
+    if (openWaybills > 0) throw invalidState(`This sale has waybills. Cancel them before ${verb} the sale.`);
     const claimed = await tx.sale.updateMany({
       where: { id, status: before.status },
-      data: { status: 'cancelled', cancelReason: reason },
+      data: { status: target, cancelReason: reason },
     });
     if (claimed.count === 0) throw invalidState('This sale was just changed. Reopen it and try again.');
-    if (before.status === 'confirmed') {
+    if ((SALE_ACTIVE_STATUSES as readonly string[]).includes(before.status)) {
       for (const line of before.items) {
         if (!line.stockItemId) continue;
         await recordMovement(tx, {
@@ -460,10 +475,42 @@ salesRouter.post('/:id/cancel', requirePermission('sales.cancel'), async (req, r
       }
     }
     await recordAudit(tx, actorFrom(req), {
-      action: 'sale.cancelled',
+      action: target === 'cancelled' ? 'sale.cancelled' : 'sale.rejected',
       entityType: 'sale',
       entityId: id,
-      summary: `Sale ${before.number} cancelled: ${reason}`,
+      summary: `Sale ${before.number} ${target === 'cancelled' ? 'cancelled' : 'rejected by the client'}: ${reason}`,
+    });
+    return loadSale(tx, id);
+  });
+}
+
+salesRouter.post('/:id/cancel', requirePermission('sales.cancel'), async (req, res) => {
+  const id = parse(uuid, req.params.id);
+  const { reason } = parse(saleCancelSchema, req.body);
+  ok(res, toDto(await closeSale(req, id, 'cancelled', reason)));
+});
+
+/** The client's answer to a confirmed sale. Accepting changes nothing else; rejecting returns the stock. */
+salesRouter.post('/:id/response', requirePermission('sales.manage'), async (req, res) => {
+  const ctx = getAuth(req);
+  const id = parse(uuid, req.params.id);
+  const { status, reason } = parse(documentResponseSchema, req.body);
+  if (status === 'rejected') {
+    if (!ctx.permissions.has('sales.cancel')) throw forbidden();
+    ok(res, toDto(await closeSale(req, id, 'rejected', reason!)));
+    return;
+  }
+  const row = await prisma.$transaction(async (tx) => {
+    const before = await loadSale(tx, id);
+    if (before.status === 'accepted') return before;
+    if (before.status !== 'confirmed') throw invalidState('Only a confirmed sale can be marked accepted.');
+    const claimed = await tx.sale.updateMany({ where: { id, status: 'confirmed' }, data: { status: 'accepted' } });
+    if (claimed.count === 0) throw invalidState('This sale was just changed. Reopen it and try again.');
+    await recordAudit(tx, actorFrom(req), {
+      action: 'sale.accepted',
+      entityType: 'sale',
+      entityId: id,
+      summary: `Sale ${before.number} accepted by the client`,
     });
     return loadSale(tx, id);
   });
@@ -484,7 +531,7 @@ salesRouter.post('/from-proforma/:proformaId', requirePermission('sales.manage')
     });
     if (!source || !canAccessBranch(ctx, source.branchId)) throw notFound('The proforma');
     if (source.status !== 'accepted') throw invalidState('Only an accepted proforma can become a sale.');
-    if (await tx.sale.count({ where: { proformaId, status: { not: 'cancelled' } } })) throw invalidState(ALREADY_SOLD);
+    if (await tx.sale.count({ where: { proformaId, status: { notIn: [...SALE_CLOSED_STATUSES] } } })) throw invalidState(ALREADY_SOLD);
     const sale = await tx.sale.create({
       data: {
         number: await nextDocumentNumber(tx, 'sale'),
@@ -537,8 +584,10 @@ salesRouter.post('/from-tender/:tenderId', requirePermission('sales.manage'), as
       include: { items: { orderBy: { position: 'asc' } } },
     });
     if (!source || !canAccessBranch(ctx, source.branchId)) throw notFound('The price schedule');
-    if (source.status !== 'awarded') throw invalidState('Only an awarded price schedule can become a sale.');
-    if (await tx.sale.count({ where: { tenderId, status: { not: 'cancelled' } } })) throw invalidState(ALREADY_SOLD);
+    if (!(TENDER_WON_STATUSES as readonly string[]).includes(source.status)) {
+      throw invalidState('Only an awarded or accepted price schedule can become a sale.');
+    }
+    if (await tx.sale.count({ where: { tenderId, status: { notIn: [...SALE_CLOSED_STATUSES] } } })) throw invalidState(ALREADY_SOLD);
     const sale = await tx.sale.create({
       data: {
         number: await nextDocumentNumber(tx, 'sale'),

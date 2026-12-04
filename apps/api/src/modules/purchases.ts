@@ -3,6 +3,9 @@ import { Prisma } from '@prisma/client';
 import type { z } from 'zod';
 import {
   calculateProformaTotals,
+  documentResponseSchema,
+  PURCHASE_OPEN_STATUSES,
+  PURCHASE_STATUS_LABELS,
   purchaseInputSchema,
   purchaseListQuerySchema,
   purchaseReceiveSchema,
@@ -243,7 +246,7 @@ async function purchasePdf(row: PurchaseRow) {
     heading: 'PURCHASE',
     subheading: 'ORDER',
     documentTitle: 'Purchase Order',
-    statusLabel: p.status === 'draft' ? 'Draft' : 'Ordered',
+    statusLabel: PURCHASE_STATUS_LABELS[p.status],
   });
 }
 
@@ -346,11 +349,12 @@ purchasesRouter.post('/:id/cancel', requirePermission('purchases.manage'), async
   const row = await prisma.$transaction(async (tx) => {
     const before = await loadPurchase(tx, id);
     if (before.status === 'cancelled') return before;
-    if (before.status !== 'draft' && before.status !== 'ordered') {
+    if (before.status === 'rejected') throw invalidState('The supplier rejected this purchase, so there is nothing to cancel.');
+    if (before.status !== 'draft' && before.status !== 'ordered' && before.status !== 'accepted') {
       throw invalidState('Goods have already been received on this purchase, so it cannot be cancelled.');
     }
     const claimed = await tx.purchase.updateMany({
-      where: { id, status: { in: ['draft', 'ordered'] } },
+      where: { id, status: { in: ['draft', 'ordered', 'accepted'] } },
       data: { status: 'cancelled' },
     });
     if (claimed.count === 0) throw invalidState('This purchase was just changed. Reopen it and try again.');
@@ -359,6 +363,33 @@ purchasesRouter.post('/:id/cancel', requirePermission('purchases.manage'), async
       entityType: 'purchase',
       entityId: id,
       summary: `Purchase ${before.number} cancelled`,
+    });
+    return loadPurchase(tx, id);
+  });
+  ok(res, toDto(row));
+});
+
+/** The supplier's answer to an order. A rejected order is closed, like a cancelled one. */
+purchasesRouter.post('/:id/response', requirePermission('purchases.manage'), async (req, res) => {
+  const id = parse(uuid, req.params.id);
+  const { status, reason } = parse(documentResponseSchema, req.body);
+  const row = await prisma.$transaction(async (tx) => {
+    const before = await loadPurchase(tx, id);
+    if (before.status === status) return before;
+    if (before.status !== 'ordered' && before.status !== 'accepted') {
+      throw invalidState(
+        before.status === 'draft'
+          ? 'Place the order before recording the supplier’s answer.'
+          : 'The supplier’s answer can only be recorded before any goods arrive.',
+      );
+    }
+    const claimed = await tx.purchase.updateMany({ where: { id, status: before.status }, data: { status } });
+    if (claimed.count === 0) throw invalidState('This purchase was just changed. Reopen it and try again.');
+    await recordAudit(tx, actorFrom(req), {
+      action: `purchase.${status}`,
+      entityType: 'purchase',
+      entityId: id,
+      summary: `Purchase ${before.number} ${status === 'accepted' ? 'accepted' : `rejected: ${reason}`} by ${before.supplier.name}`,
     });
     return loadPurchase(tx, id);
   });
@@ -374,7 +405,7 @@ purchasesRouter.post('/:id/receive', requirePermission('purchases.receive'), ide
     // Locked so two people receiving the same delivery can't both count it.
     await tx.$queryRaw`SELECT id FROM purchases WHERE id = ${id}::uuid FOR UPDATE`;
     const before = await loadPurchase(tx, id);
-    if (before.status !== 'ordered' && before.status !== 'partially_received') {
+    if (!(PURCHASE_OPEN_STATUSES as readonly string[]).includes(before.status)) {
       throw invalidState('Goods can only be received on an ordered purchase.');
     }
     const lines = new Map(before.items.map((i) => [i.id, i]));

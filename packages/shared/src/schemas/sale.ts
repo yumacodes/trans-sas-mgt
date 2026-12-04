@@ -15,13 +15,27 @@ type DocRef = { id: string; number: string };
 
 /* ---------- Sales ---------- */
 
-export const SALE_STATUSES = ['draft', 'confirmed', 'cancelled'] as const;
+/**
+ * draft     → being prepared; no stock has moved
+ * confirmed → stock issued; payments and waybills can be recorded
+ * accepted  → the client accepted the confirmed sale; works exactly like confirmed
+ * rejected  → the client turned the sale down; its stock is returned, like a cancellation
+ * cancelled → withdrawn by the company; its stock is returned
+ */
+export const SALE_STATUSES = ['draft', 'confirmed', 'accepted', 'rejected', 'cancelled'] as const;
+/** A sale in force: counted as revenue and open to payments and waybills. */
+export const SALE_ACTIVE_STATUSES = ['confirmed', 'accepted'] as const;
+/** A sale that no longer stands. */
+export const SALE_CLOSED_STATUSES = ['rejected', 'cancelled'] as const;
 export type SaleStatus = (typeof SALE_STATUSES)[number];
 export const SALE_STATUS_LABELS: Record<SaleStatus, string> = {
   draft: 'Draft',
   confirmed: 'Confirmed',
+  accepted: 'Accepted',
+  rejected: 'Rejected',
   cancelled: 'Cancelled',
 };
+export const isActiveSale = (status: SaleStatus) => (SALE_ACTIVE_STATUSES as readonly string[]).includes(status);
 
 export const saleInputSchema = proformaInputSchema
   .omit({ issueDate: true, vatRate: true })
@@ -82,12 +96,16 @@ export interface SaleDto {
 
 /* ---------- Waybills ---------- */
 
-export const WAYBILL_STATUSES = ['draft', 'dispatched', 'delivered', 'cancelled'] as const;
+export const WAYBILL_STATUSES = ['draft', 'dispatched', 'delivered', 'accepted', 'rejected', 'cancelled'] as const;
+/** Goods that reached the client, whatever the client then said about them. */
+export const WAYBILL_DELIVERED_STATUSES = ['delivered', 'accepted', 'rejected'] as const;
 export type WaybillStatus = (typeof WAYBILL_STATUSES)[number];
 export const WAYBILL_STATUS_LABELS: Record<WaybillStatus, string> = {
   draft: 'Draft',
   dispatched: 'Dispatched',
   delivered: 'Delivered',
+  accepted: 'Accepted',
+  rejected: 'Rejected',
   cancelled: 'Cancelled',
 };
 

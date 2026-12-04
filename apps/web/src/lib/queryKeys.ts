@@ -28,6 +28,7 @@ export const qk = {
   stockBalances: ['stock-balances'] as const,
   auditLogs: ['audit-logs'] as const,
   messages: ['messages'] as const,
+  leave: ['leave'] as const,
   messageAudience: ['messages', 'audience'] as const,
   emailConfig: ['messages', 'email-config'] as const,
   social: ['social'] as const,

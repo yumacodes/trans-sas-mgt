@@ -39,6 +39,7 @@ const AccountPage = lazy(() => import('@/pages/account/AccountPage'));
 
 const ReportPage = lazy(() => import('@/pages/reports/ReportPage'));
 const SocialPage = lazy(() => import('@/pages/social/SocialPage'));
+const LeavePage = lazy(() => import('@/pages/leave/LeavePage'));
 
 const h = (title: string, section?: string): RouteHandle => ({ title, section });
 
@@ -136,6 +137,7 @@ export const routes: RouteObject[] = [
           },
         ],
       },
+      { path: 'leave', element: <LeavePage />, handle: h('Leave', 'Staff') },
       {
         path: 'social',
         element: <RequirePermission anyOf={['social.read']} />,

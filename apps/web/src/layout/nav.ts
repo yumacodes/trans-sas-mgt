@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   ArrowDownToLine,
   ArrowUpFromLine,
+  CalendarDays,
   Banknote,
   BarChart3,
   Boxes,
@@ -34,6 +35,7 @@ export const NAV_GROUPS = [
   'Expenses',
   'Stock Management',
   'Reports',
+  'Staff',
   'Administration',
 ] as const;
 export type NavGroup = (typeof NAV_GROUPS)[number];
@@ -125,6 +127,7 @@ const ITEMS: NavItem[] = [
       { id: 'r-tax', label: 'Tax Summary', to: '/reports/tax-summary', anyOf: ['reports.financial'] },
     ],
   },
+  { id: 'leave', to: '/leave', group: 'Staff', label: 'Leave', icon: CalendarDays },
   {
     id: 'admin', group: 'Administration',
     label: 'Admin',

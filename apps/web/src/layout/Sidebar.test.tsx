@@ -76,8 +76,9 @@ describe('navigation visibility', () => {
   });
 
   it('drops groups with no visible children', () => {
-    expect(labels(['purchases.read'])).toEqual(['Purchase', 'Suppliers']);
-    expect(labels([])).toEqual([]);
+    // Leave is open to every signed-in member of staff.
+    expect(labels(['purchases.read'])).toEqual(['Purchase', 'Suppliers', 'Leave']);
+    expect(labels([])).toEqual(['Leave']);
   });
 
   it('renders permitted modules as links and hides the rest', () => {

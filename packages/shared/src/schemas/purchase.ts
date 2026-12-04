@@ -53,11 +53,23 @@ export interface SupplierDto {
 
 /* ---------- Purchases ---------- */
 
-export const PURCHASE_STATUSES = ['draft', 'ordered', 'partially_received', 'received', 'cancelled'] as const;
+export const PURCHASE_STATUSES = [
+  'draft',
+  'ordered',
+  'accepted',
+  'rejected',
+  'partially_received',
+  'received',
+  'cancelled',
+] as const;
+/** Orders still waiting for goods. */
+export const PURCHASE_OPEN_STATUSES = ['ordered', 'accepted', 'partially_received'] as const;
 export type PurchaseStatus = (typeof PURCHASE_STATUSES)[number];
 export const PURCHASE_STATUS_LABELS: Record<PurchaseStatus, string> = {
   draft: 'Draft',
   ordered: 'Ordered',
+  accepted: 'Accepted',
+  rejected: 'Rejected',
   partially_received: 'Partly received',
   received: 'Received',
   cancelled: 'Cancelled',

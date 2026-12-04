@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { Prisma } from '@prisma/client';
 import { DASHBOARD_RANGES, type DashboardOverviewDto, type DashboardRange, type DashboardSummaryDto } from '@tsm/shared';
-import { uuid } from '@tsm/shared';
+import { PURCHASE_OPEN_STATUSES, SALE_ACTIVE_STATUSES, uuid } from '@tsm/shared';
 import { z } from 'zod';
 import { can, getAuth, requirePermission } from '../middleware/auth';
 import { prisma } from '../lib/prisma';
@@ -112,7 +112,7 @@ dashboardRouter.get('/overview', requirePermission('dashboard.view'), async (req
   const seeMoney = can(ctx, 'payments.read');
 
   const sumSales = (from: Date, to: Date) =>
-    prisma.sale.aggregate({ where: { ...inBranch, status: 'confirmed', currency, saleDate: { gte: from, lte: to } }, _sum: { total: true } });
+    prisma.sale.aggregate({ where: { ...inBranch, status: { in: [...SALE_ACTIVE_STATUSES] }, currency, saleDate: { gte: from, lte: to } }, _sum: { total: true } });
   const sumPayments = (from: Date, to: Date) =>
     prisma.payment.aggregate({ where: { ...inBranch, status: 'posted', currency, paymentDate: { gte: from, lte: to } }, _sum: { amount: true } });
 
@@ -123,7 +123,7 @@ dashboardRouter.get('/overview', requirePermission('dashboard.view'), async (req
     seeMoney ? sumPayments(p.previousFrom, p.previousTo) : null,
     seeSales
       ? prisma.sale.findMany({
-          where: { ...inBranch, status: 'confirmed', currency },
+          where: { ...inBranch, status: { in: [...SALE_ACTIVE_STATUSES] }, currency },
           select: { total: true, dueDate: true, payments: { where: { status: 'posted' }, select: { amount: true } } },
         })
       : null,
@@ -131,12 +131,12 @@ dashboardRouter.get('/overview', requirePermission('dashboard.view'), async (req
       ? prisma.$queryRaw<{ month: string; revenue: Prisma.Decimal; sales: Prisma.Decimal }[]>`
           SELECT to_char(s."saleDate", 'YYYY-MM') AS month, SUM(s.subtotal) AS revenue, SUM(s.total) AS sales
           FROM sales s
-          WHERE s.status = 'confirmed' AND s.currency = ${currency} AND s."saleDate" >= ${yearAgo} ${branchSql}
+          WHERE s.status IN ('confirmed', 'accepted') AND s.currency = ${currency} AND s."saleDate" >= ${yearAgo} ${branchSql}
           GROUP BY 1`
       : null,
     seeSales
       ? prisma.sale.aggregate({
-          where: { ...inBranch, status: 'confirmed', currency, saleDate: { gte: twoYearsAgo, lt: yearAgo } },
+          where: { ...inBranch, status: { in: [...SALE_ACTIVE_STATUSES] }, currency, saleDate: { gte: twoYearsAgo, lt: yearAgo } },
           _sum: { subtotal: true },
         })
       : null,
@@ -149,12 +149,12 @@ dashboardRouter.get('/overview', requirePermission('dashboard.view'), async (req
           JOIN sales s ON s.id = si."saleId"
           LEFT JOIN stock_items i ON i.id = si."stockItemId"
           LEFT JOIN stock_categories c ON c.id = i."categoryId"
-          WHERE s.status = 'confirmed' AND s.currency = ${currency} AND s."saleDate" >= ${twoYearsAgo} ${branchSql}
+          WHERE s.status IN ('confirmed', 'accepted') AND s.currency = ${currency} AND s."saleDate" >= ${twoYearsAgo} ${branchSql}
           GROUP BY 1
           ORDER BY recent DESC`
       : null,
     seeSales
-      ? prisma.sale.findMany({ where: { ...inBranch, status: 'confirmed', currency: { not: currency } }, distinct: ['currency'], select: { currency: true } })
+      ? prisma.sale.findMany({ where: { ...inBranch, status: { in: [...SALE_ACTIVE_STATUSES] }, currency: { not: currency } }, distinct: ['currency'], select: { currency: true } })
       : [],
   ]);
   const paymentsByMonth = seeMoney
@@ -227,7 +227,7 @@ dashboardRouter.get('/overview', requirePermission('dashboard.view'), async (req
       : [],
     seeSales
       ? prisma.sale.findMany({
-          where: { ...inBranch, status: 'confirmed', dueDate: { lte: soon } },
+          where: { ...inBranch, status: { in: [...SALE_ACTIVE_STATUSES] }, dueDate: { lte: soon } },
           select: { id: true, number: true, customerName: true, dueDate: true, total: true, currency: true, payments: { where: { status: 'posted' }, select: { amount: true } } },
           orderBy: { dueDate: 'asc' },
           take: 30,
@@ -235,7 +235,7 @@ dashboardRouter.get('/overview', requirePermission('dashboard.view'), async (req
       : [],
     can(ctx, 'purchases.read')
       ? prisma.purchase.findMany({
-          where: { ...inBranch, status: { in: ['ordered', 'partially_received'] }, expectedDate: { lte: soon } },
+          where: { ...inBranch, status: { in: [...PURCHASE_OPEN_STATUSES] }, expectedDate: { lte: soon } },
           select: { id: true, number: true, expectedDate: true, supplier: { select: { name: true } } },
           take: 10,
         })

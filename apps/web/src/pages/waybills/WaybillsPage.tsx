@@ -20,6 +20,7 @@ import { DocumentEmailComposer } from '@/components/app/DocumentEmailComposer';
 import { BranchField, BranchFilter } from '@/components/app/BranchControls';
 import { CellLink, DataTable, FilterSelect } from '@/components/app/DataTable';
 import { ConfirmDialog, FormDialog, ReasonDialog } from '@/components/app/dialogs';
+import { ResponseActions } from '@/components/app/ResponseActions';
 import { CustomerInput, ItemNameInput } from '@/components/app/DocumentPickers';
 import { EntityHistory } from '@/components/app/EntityHistory';
 import { Field, FormGrid, FormSection, useIdempotencyKey } from '@/components/app/form';
@@ -308,7 +309,17 @@ function WaybillDetailModal({
                   </Button>
                 </>
               )}
-              {w.status === 'delivered' && can('acceptance.manage') && (
+              {canManage && (w.status === 'delivered' || w.status === 'accepted' || w.status === 'rejected') && (
+                <ResponseActions
+                  record="delivery"
+                  canAccept={w.status !== 'accepted'}
+                  canReject={w.status !== 'rejected'}
+                  acceptNote="Record that the client accepted the goods on this waybill."
+                  rejectNote="Record that the client turned the goods down. No stock moves; book returned goods in with a stock adjustment."
+                  onRespond={(status, reason) => act('response', { status }, { status, reason })}
+                />
+              )}
+              {(w.status === 'delivered' || w.status === 'accepted') && can('acceptance.manage') && (
                 <Button variant="secondary" onClick={() => void makeLetter()}>
                   <FileSignature aria-hidden /> Acceptance letter
                 </Button>

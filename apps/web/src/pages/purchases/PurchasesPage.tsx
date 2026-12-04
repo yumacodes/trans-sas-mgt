@@ -7,12 +7,14 @@ import type { z } from 'zod';
 import {
   PROFORMA_CURRENCIES,
   PROFORMA_CURRENCY_LABELS,
+  PURCHASE_OPEN_STATUSES,
   PURCHASE_STATUSES,
   PURCHASE_STATUS_LABELS,
   calculateProformaTotals,
   purchaseInputSchema,
   toDecimal,
   type PurchaseDto,
+  type ResponseStatus,
   type PurchaseInput,
   type SupplierDto,
 } from '@tsm/shared';
@@ -25,6 +27,7 @@ import { DocumentEmailComposer } from '@/components/app/DocumentEmailComposer';
 import { BranchField, BranchFilter } from '@/components/app/BranchControls';
 import { CellLink, DataTable, FilterSelect } from '@/components/app/DataTable';
 import { ConfirmDialog, FormDialog } from '@/components/app/dialogs';
+import { ResponseActions } from '@/components/app/ResponseActions';
 import { ItemNameInput } from '@/components/app/DocumentPickers';
 import { EntityHistory } from '@/components/app/EntityHistory';
 import { Field, FormGrid, FormSection, useIdempotencyKey } from '@/components/app/form';
@@ -221,6 +224,19 @@ function PurchaseDetailModal({
     }
   };
 
+  const respond = async (status: ResponseStatus, reason?: string) => {
+    if (!p) return;
+    try {
+      await run(() => api.post<PurchaseDto>(`${BASE}/${p.id}/response`, { status, reason }), {
+        optimistic: () => patchRecord<PurchaseDto>(queryClient, qk.purchases, p.id, { status }),
+        success: (purchase) => `Purchase ${purchase.number} marked ${status}`,
+      });
+      void queryClient.invalidateQueries({ queryKey: qk.purchases });
+    } catch {
+      // The error dialog already explained the failure.
+    }
+  };
+
   const details = p && (
     <div className="space-y-5">
       <DetailList
@@ -362,12 +378,22 @@ function PurchaseDetailModal({
                   </Button>
                 </>
               )}
-              {can('purchases.receive') && (p.status === 'ordered' || p.status === 'partially_received') && (
+              {canManage && (p.status === 'ordered' || p.status === 'accepted') && (
+                <ResponseActions
+                  record="purchase order"
+                  party="supplier"
+                  canAccept={p.status === 'ordered'}
+                  acceptNote="Record that the supplier confirmed the order. Goods can still be received as normal."
+                  rejectNote="Record that the supplier turned the order down. The purchase is closed and can no longer be received."
+                  onRespond={respond}
+                />
+              )}
+              {can('purchases.receive') && (PURCHASE_OPEN_STATUSES as readonly string[]).includes(p.status) && (
                 <Button variant="secondary" onClick={() => setReceiving(true)}>
                   <PackageCheck aria-hidden /> Receive goods
                 </Button>
               )}
-              {canManage && (p.status === 'draft' || p.status === 'ordered') && (
+              {canManage && (p.status === 'draft' || p.status === 'ordered' || p.status === 'accepted') && (
                 <Button variant="secondary" onClick={() => setConfirm('cancel')}>
                   <Ban aria-hidden /> Cancel
                 </Button>

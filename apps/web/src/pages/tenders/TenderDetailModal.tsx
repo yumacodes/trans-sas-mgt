@@ -38,6 +38,7 @@ export function TenderDetailModal({ tenderId, onOpenChange, onEdit }: Props) {
     enabled: Boolean(tenderId),
   });
   const t = query.data;
+  const won = t?.status === 'awarded' || t?.status === 'accepted';
 
   const changeStatus = async (status: TenderStatus) => {
     if (!t) return;
@@ -141,9 +142,16 @@ export function TenderDetailModal({ tenderId, onOpenChange, onEdit }: Props) {
       <p className="text-xs text-ink-muted">{t.totalInWords}</p>
       {t.notes && <p className="whitespace-pre-line text-sm text-ink">{t.notes}</p>}
       {canManage && (
-        <Field label="Status" hint="Mark it awarded only once the award letter has arrived.">
+        <Field
+          label="Status"
+          hint="Mark it awarded only once the award letter has arrived. Accepted or rejected records the client’s answer to a submitted schedule."
+        >
           <NativeSelect value={t.status} onChange={(e) => void changeStatus(e.target.value as TenderStatus)}>
-            {TENDER_STATUSES.filter((s) => s !== 'draft' || t.status === 'draft').map((s) => (
+            {TENDER_STATUSES.filter(
+              (s) =>
+                (s !== 'draft' || t.status === 'draft') &&
+                ((s !== 'accepted' && s !== 'rejected') || ['submitted', 'accepted', 'rejected'].includes(t.status)),
+            ).map((s) => (
               <option key={s} value={s}>
                 {TENDER_STATUS_LABELS[s]}
               </option>
@@ -203,12 +211,12 @@ export function TenderDetailModal({ tenderId, onOpenChange, onEdit }: Props) {
       actions={
         t && (
           <>
-            {t.status === 'awarded' && can('acceptance.manage') && (
+            {won && can('acceptance.manage') && (
               <Button variant="secondary" onClick={() => void convert(`/acceptance-letters/from-tender/${t.id}`, '/acceptance-letters')}>
                 <FileSignature aria-hidden /> Acceptance letter
               </Button>
             )}
-            {t.status === 'awarded' && can('sales.manage') && (
+            {won && can('sales.manage') && (
               <Button variant="secondary" onClick={() => void makeSale()}>
                 <ShoppingCart aria-hidden /> Create sale
               </Button>

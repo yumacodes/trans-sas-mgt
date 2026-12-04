@@ -8,6 +8,7 @@ import {
   uuid,
   type OpenSaleOptionDto,
   type PaymentDto,
+  SALE_ACTIVE_STATUSES,
 } from '@tsm/shared';
 import { getAuth, requirePermission } from '../middleware/auth';
 import { idempotent } from '../middleware/idempotency';
@@ -94,7 +95,7 @@ paymentsRouter.get('/open-sales', requirePermission('payments.record'), async (r
   const { q } = parse(z.object({ q: z.string().trim().max(100).optional() }), req.query);
   const rows = await prisma.sale.findMany({
     where: {
-      status: 'confirmed',
+      status: { in: [...SALE_ACTIVE_STATUSES] },
       ...branchWhere(ctx),
       ...(q
         ? {
@@ -202,7 +203,9 @@ paymentsRouter.post('/', requirePermission('payments.record'), idempotent, async
       include: { payments: { where: { status: 'posted' }, select: { amount: true } } },
     });
     if (!sale || !canAccessBranch(ctx, sale.branchId)) throw notFound('The sale');
-    if (sale.status !== 'confirmed') throw invalidState('Payments can only be recorded against a confirmed sale.');
+    if (!(SALE_ACTIVE_STATUSES as readonly string[]).includes(sale.status)) {
+      throw invalidState('Payments can only be recorded against a confirmed sale.');
+    }
     const { balance } = saleBalance(sale.total, sale.payments);
     if (new Prisma.Decimal(input.amount).gt(balance)) {
       const message = `This is more than the outstanding balance of ${sale.currency} ${balance.toFixed(2)}.`;

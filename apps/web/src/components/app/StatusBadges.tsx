@@ -9,6 +9,8 @@ import {
   type SaleStatus,
   type WaybillStatus,
   EXPENSE_STATUS_LABELS,
+  LEAVE_STATUS_LABELS,
+  type LeaveStatus,
   TENDER_STATUS_LABELS,
   MESSAGE_STATUS_LABELS,
   PROFORMA_STATUS_LABELS,
@@ -120,6 +122,8 @@ export function ExpenseStatusBadge({ status }: { status: ExpenseStatus }) {
 const TENDER_TONES: Record<TenderStatus, BadgeProps['tone']> = {
   draft: 'neutral',
   submitted: 'info',
+  accepted: 'success',
+  rejected: 'danger',
   awarded: 'success',
   not_awarded: 'danger',
   cancelled: 'neutral',
@@ -135,8 +139,10 @@ export function TenderStatusBadge({ status }: { status: TenderStatus }) {
 
 const ACCEPTANCE_TONES: Record<AcceptanceStatus, BadgeProps['tone']> = {
   draft: 'neutral',
-  issued: 'success',
-  cancelled: 'danger',
+  issued: 'info',
+  accepted: 'success',
+  rejected: 'danger',
+  cancelled: 'neutral',
 };
 
 export function AcceptanceStatusBadge({ status }: { status: AcceptanceStatus }) {
@@ -149,8 +155,10 @@ export function AcceptanceStatusBadge({ status }: { status: AcceptanceStatus }) 
 
 const SALE_TONES: Record<SaleStatus, BadgeProps['tone']> = {
   draft: 'neutral',
-  confirmed: 'success',
-  cancelled: 'danger',
+  confirmed: 'info',
+  accepted: 'success',
+  rejected: 'danger',
+  cancelled: 'neutral',
 };
 
 export function SaleStatusBadge({ status }: { status: SaleStatus }) {
@@ -164,8 +172,10 @@ export function SaleStatusBadge({ status }: { status: SaleStatus }) {
 const WAYBILL_TONES: Record<WaybillStatus, BadgeProps['tone']> = {
   draft: 'neutral',
   dispatched: 'warning',
-  delivered: 'success',
-  cancelled: 'danger',
+  delivered: 'info',
+  accepted: 'success',
+  rejected: 'danger',
+  cancelled: 'neutral',
 };
 
 export function WaybillStatusBadge({ status }: { status: WaybillStatus }) {
@@ -187,6 +197,8 @@ export function PaymentStatusBadge({ status }: { status: PaymentStatus }) {
 const PURCHASE_TONES: Record<PurchaseStatus, BadgeProps['tone']> = {
   draft: 'neutral',
   ordered: 'info',
+  accepted: 'info',
+  rejected: 'danger',
   partially_received: 'warning',
   received: 'success',
   cancelled: 'danger',
@@ -196,6 +208,21 @@ export function PurchaseStatusBadge({ status }: { status: PurchaseStatus }) {
   return (
     <Badge tone={PURCHASE_TONES[status]} dot>
       {PURCHASE_STATUS_LABELS[status]}
+    </Badge>
+  );
+}
+
+const LEAVE_TONES: Record<LeaveStatus, BadgeProps['tone']> = {
+  pending: 'warning',
+  approved: 'success',
+  rejected: 'danger',
+  cancelled: 'neutral',
+};
+
+export function LeaveStatusBadge({ status }: { status: LeaveStatus }) {
+  return (
+    <Badge tone={LEAVE_TONES[status]} dot>
+      {LEAVE_STATUS_LABELS[status]}
     </Badge>
   );
 }

@@ -186,6 +186,71 @@ describe('sale stock rules', () => {
   });
 });
 
+describe('client and supplier answers', () => {
+  const respond = async (path: string, body: Record<string, unknown>) =>
+    request(app).post(`/api/v1/${path}/${ID}/response`).set('Authorization', await auth()).send(body);
+
+  it('marks a confirmed sale accepted without moving stock', async () => {
+    signIn(['sales.read', 'sales.manage']);
+    db.sale.findUnique.mockResolvedValue(sale({ status: 'confirmed' }));
+    const res = await respond('sales', { status: 'accepted' });
+    expect(res.status).toBe(200);
+    expect(db.sale.updateMany.mock.calls[0]![0].data).toEqual({ status: 'accepted' });
+    expect(recordMovement).not.toHaveBeenCalled();
+  });
+
+  it('returns the stock of a sale the client rejected', async () => {
+    signIn(['sales.read', 'sales.manage', 'sales.cancel']);
+    db.sale.findUnique.mockResolvedValue(sale({ status: 'accepted' }));
+    db.waybill.count.mockResolvedValue(0);
+    const res = await respond('sales', { status: 'rejected', reason: 'Wrong model' });
+    expect(res.status).toBe(200);
+    expect(db.sale.updateMany.mock.calls[0]![0].data).toMatchObject({ status: 'rejected', cancelReason: 'Wrong model' });
+    expect(recordMovement.mock.calls[0]![1]).toMatchObject({ type: 'sale_return' });
+  });
+
+  it('needs a reason, and the cancel permission, to reject a sale', async () => {
+    signIn(['sales.read', 'sales.manage', 'sales.cancel']);
+    expect((await respond('sales', { status: 'rejected' })).status).toBe(422);
+    signIn(['sales.read', 'sales.manage']);
+    db.sale.findUnique.mockResolvedValue(sale({ status: 'confirmed' }));
+    expect((await respond('sales', { status: 'rejected', reason: 'x' })).status).toBe(403);
+    expect(db.sale.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('refuses an answer on a draft sale', async () => {
+    signIn(['sales.read', 'sales.manage']);
+    db.sale.findUnique.mockResolvedValue(sale());
+    expect((await respond('sales', { status: 'accepted' })).status).toBe(409);
+    expect(db.sale.updateMany).not.toHaveBeenCalled();
+  });
+
+  it('records the answer to a delivered waybill only', async () => {
+    signIn(['waybills.read', 'waybills.manage']);
+    db.waybill.findUnique.mockResolvedValue(waybill({ status: 'dispatched' }));
+    expect((await respond('waybills', { status: 'accepted' })).status).toBe(409);
+
+    db.waybill.findUnique.mockResolvedValue(waybill({ status: 'delivered', createdById: 'someone' }));
+    const res = await respond('waybills', { status: 'rejected', reason: 'Damaged' });
+    expect(res.status).toBe(200);
+    expect(db.waybill.updateMany.mock.calls[0]![0].data).toEqual({ status: 'rejected' });
+    expect(recordMovement).not.toHaveBeenCalled();
+  });
+
+  it('treats an accepted sale like a confirmed one for payments', async () => {
+    signIn(['payments.read', 'payments.record']);
+    db.sale.findUnique.mockResolvedValue(sale({ status: 'accepted', payments: [{ amount: money('10.00') }] }));
+    const res = await request(app)
+      .post('/api/v1/payments')
+      .set('Authorization', await auth())
+      .set('Idempotency-Key', '00000000-0000-4000-8000-00000000ccc1')
+      .send({ saleId: ID, paymentDate: '2026-11-11', amount: '15.00', method: 'cash' });
+    // Past the status check, so only the balance rule stops it.
+    expect(res.status).toBe(422);
+    expect(res.body.error.fields.amount).toMatch(/outstanding balance/);
+  });
+});
+
 describe('waybill stock rules', () => {
   it('moves no stock when dispatching a waybill linked to a sale', async () => {
     signIn(['waybills.read', 'waybills.manage']);
@@ -390,6 +455,37 @@ describe('purchase receipts', () => {
     const res = await receive('1', '00000000-0000-4000-8000-00000000bbb4');
     expect(res.status).toBeGreaterThanOrEqual(400);
     expect(recordMovement).not.toHaveBeenCalled();
+  });
+
+  it('receives goods on an order the supplier accepted, but not on one they rejected', async () => {
+    signIn(['purchases.read', 'purchases.receive']);
+    purchase.findUnique.mockResolvedValue(purchaseRow({ status: 'accepted' }));
+    await receive('1', '00000000-0000-4000-8000-00000000bbb6');
+    expect(recordMovement).toHaveBeenCalledTimes(1);
+
+    recordMovement.mockClear();
+    purchase.findUnique.mockResolvedValue(purchaseRow({ status: 'rejected' }));
+    const res = await receive('1', '00000000-0000-4000-8000-00000000bbb7');
+    expect(res.status).toBe(409);
+    expect(recordMovement).not.toHaveBeenCalled();
+  });
+
+  it('records the supplier’s answer only while nothing has arrived', async () => {
+    signIn(['purchases.read', 'purchases.manage']);
+    Object.assign(purchase, { updateMany: vi.fn().mockResolvedValue({ count: 1 }) });
+    purchase.findUnique.mockResolvedValue(purchaseRow({ status: 'partially_received' }));
+    const late = await request(app).post(`/api/v1/purchases/${ID}/response`).set('Authorization', await auth()).send({ status: 'accepted' });
+    expect(late.status).toBe(409);
+
+    purchase.findUnique.mockResolvedValue(purchaseRow());
+    const res = await request(app)
+      .post(`/api/v1/purchases/${ID}/response`)
+      .set('Authorization', await auth())
+      .send({ status: 'rejected', reason: 'Out of stock' });
+    // The mocked row is too thin to serialise; what matters is the update and the audit entry.
+    expect(res.status).not.toBe(409);
+    expect(db.auditLog.create.mock.calls[0]![0].data.summary).toContain('rejected: Out of stock');
+    expect((purchase as unknown as { updateMany: ReturnType<typeof vi.fn> }).updateMany.mock.calls[0]![0].data).toEqual({ status: 'rejected' });
   });
 
   it('blocks receiving without the permission', async () => {

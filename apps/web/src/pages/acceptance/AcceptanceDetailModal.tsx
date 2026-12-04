@@ -6,6 +6,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { AttachmentsPanel } from '@/components/app/AttachmentsPanel';
 import { DocumentEmailComposer } from '@/components/app/DocumentEmailComposer';
 import { ConfirmDialog } from '@/components/app/dialogs';
+import { ResponseActions } from '@/components/app/ResponseActions';
 import { EntityHistory } from '@/components/app/EntityHistory';
 import { useOperation } from '@/components/app/OperationFeedback';
 import { DetailList, RecordModal } from '@/components/app/RecordModal';
@@ -28,7 +29,7 @@ export function AcceptanceDetailModal({ letterId, onOpenChange, onEdit }: Props)
   const queryClient = useQueryClient();
   const { run } = useOperation();
   const pdf = usePdfActions('/acceptance-letters');
-  const [confirm, setConfirm] = useState<Exclude<AcceptanceStatus, 'draft'> | null>(null);
+  const [confirm, setConfirm] = useState<'issued' | 'cancelled' | null>(null);
   const canManage = can('acceptance.manage');
 
   const query = useQuery({
@@ -139,6 +140,15 @@ export function AcceptanceDetailModal({ letterId, onOpenChange, onEdit }: Props)
                     <Send aria-hidden /> Mark issued
                   </Button>
                 </>
+              )}
+              {canManage && (l.status === 'issued' || l.status === 'accepted' || l.status === 'rejected') && (
+                <ResponseActions
+                  record="letter"
+                  askReason={false}
+                  canAccept={l.status !== 'accepted'}
+                  canReject={l.status !== 'rejected'}
+                  onRespond={(status) => changeStatus(status)}
+                />
               )}
               {canManage && l.status !== 'cancelled' && (
                 <Button variant="secondary" onClick={() => setConfirm('cancelled')}>

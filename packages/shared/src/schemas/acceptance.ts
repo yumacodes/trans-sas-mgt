@@ -5,12 +5,14 @@ import { isoDate, listQuerySchema, optionalText, requiredText, uuid } from './co
  * Acceptance letters: the company's written acceptance of a contract award. "Issued" means
  * the letter has been sent to the client; the app never marks it signed on anyone's behalf.
  */
-export const ACCEPTANCE_STATUSES = ['draft', 'issued', 'cancelled'] as const;
+export const ACCEPTANCE_STATUSES = ['draft', 'issued', 'accepted', 'rejected', 'cancelled'] as const;
 export type AcceptanceStatus = (typeof ACCEPTANCE_STATUSES)[number];
 
 export const ACCEPTANCE_STATUS_LABELS: Record<AcceptanceStatus, string> = {
   draft: 'Draft',
   issued: 'Issued',
+  accepted: 'Accepted',
+  rejected: 'Rejected',
   cancelled: 'Cancelled',
 };
 

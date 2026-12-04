@@ -12,6 +12,7 @@ import {
   REPORT_STATUS_FILTERS,
   reportQuerySchema,
   SALE_STATUS_LABELS,
+  SALE_ACTIVE_STATUSES,
   TENDER_STATUS_LABELS,
   type ExpenseStatus,
   type PaymentStatus,
@@ -123,9 +124,9 @@ type StatusReport = 'sales' | 'payments' | 'expenses' | 'tenders' | 'purchases';
 
 const statusBuilders: Record<StatusReport, (s: Scope) => Promise<Built>> = {
   async sales(s) {
-    const status = (s.status ?? 'confirmed') as SaleStatus;
+    const status = s.status as SaleStatus | undefined;
     const sales = await prisma.sale.findMany({
-      where: { ...s.branch, status, saleDate: dateRange(s) },
+      where: { ...s.branch, status: status ?? { in: [...SALE_ACTIVE_STATUSES] }, saleDate: dateRange(s) },
       include: { branch: { select: { code: true } }, payments: { where: { status: 'posted' }, select: { amount: true } } },
       orderBy: { saleDate: 'asc' },
       take: LIMIT,
@@ -149,9 +150,9 @@ const statusBuilders: Record<StatusReport, (s: Scope) => Promise<Built>> = {
     });
     return {
       notes: [
-        status === 'confirmed'
-          ? 'Confirmed sales by sale date. Drafts and cancelled sales are left out.'
-          : `${SALE_STATUS_LABELS[status]} sales by sale date. Only confirmed sales count as revenue.`,
+        !status
+          ? 'Confirmed and accepted sales by sale date. Drafts, rejected and cancelled sales are left out.'
+          : `${SALE_STATUS_LABELS[status]} sales by sale date. Only confirmed and accepted sales count as revenue.`,
       ],
       columns: [
         col('number', 'Sale', 'text', undefined, open('/sales')), col('date', 'Date', 'date'),
@@ -257,8 +258,8 @@ const statusBuilders: Record<StatusReport, (s: Scope) => Promise<Built>> = {
       currency: t.currency,
       total: money(t.total),
     }));
-    const decided = tenders.filter((t) => t.status === 'awarded' || t.status === 'not_awarded');
-    const won = tenders.filter((t) => t.status === 'awarded').length;
+    const decided = tenders.filter((t) => ['awarded', 'accepted', 'not_awarded', 'rejected'].includes(t.status));
+    const won = tenders.filter((t) => t.status === 'awarded' || t.status === 'accepted').length;
     return {
       notes: [
         `Price schedules by schedule date${s.status ? '' : ', whatever their status'}. A schedule is not a sale; only awarded schedules are totalled.`,
@@ -281,7 +282,7 @@ const statusBuilders: Record<StatusReport, (s: Scope) => Promise<Built>> = {
 
   async purchases(s) {
     const purchases = await prisma.purchase.findMany({
-      where: { ...s.branch, status: s.status ? (s.status as PurchaseStatus) : { not: 'cancelled' }, purchaseDate: dateRange(s) },
+      where: { ...s.branch, status: s.status ? (s.status as PurchaseStatus) : { notIn: ['cancelled', 'rejected'] }, purchaseDate: dateRange(s) },
       include: {
         supplier: { select: { id: true, name: true } },
         branch: { select: { code: true } },

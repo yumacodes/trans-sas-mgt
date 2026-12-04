@@ -7,12 +7,25 @@ import { PROFORMA_CURRENCIES, type ProformaCurrency } from './proforma';
  * Tender price schedules: the priced list of items submitted for a tender lot. A schedule
  * existing does not mean the tender was won; "awarded" is set only when the award arrives.
  */
-export const TENDER_STATUSES = ['draft', 'submitted', 'awarded', 'not_awarded', 'cancelled'] as const;
+/** Statuses where the client took the schedule: it can become a sale or acceptance letter. */
+export const TENDER_WON_STATUSES = ['awarded', 'accepted'] as const;
+
+export const TENDER_STATUSES = [
+  'draft',
+  'submitted',
+  'accepted',
+  'rejected',
+  'awarded',
+  'not_awarded',
+  'cancelled',
+] as const;
 export type TenderStatus = (typeof TENDER_STATUSES)[number];
 
 export const TENDER_STATUS_LABELS: Record<TenderStatus, string> = {
   draft: 'Draft',
   submitted: 'Submitted',
+  accepted: 'Accepted',
+  rejected: 'Rejected',
   awarded: 'Awarded',
   not_awarded: 'Not awarded',
   cancelled: 'Cancelled',

@@ -61,6 +61,18 @@ export const optionalMoneyString = (label: string) =>
 
 export const uuid = z.string().uuid('Invalid identifier.');
 
+/**
+ * The other party's answer to a document: the client for sales, waybills, price schedules
+ * and acceptance letters, the supplier for purchase orders. A rejection needs a reason.
+ */
+export const RESPONSE_STATUSES = ['accepted', 'rejected'] as const;
+export type ResponseStatus = (typeof RESPONSE_STATUSES)[number];
+
+export const documentResponseSchema = z
+  .object({ status: z.enum(RESPONSE_STATUSES), reason: z.string().trim().max(500, 'Use 500 characters or fewer.').optional() })
+  .refine((v) => v.status === 'accepted' || Boolean(v.reason), { message: 'Say why it was rejected.', path: ['reason'] });
+export type DocumentResponseInput = z.input<typeof documentResponseSchema>;
+
 /** Business date in YYYY-MM-DD form (no time component). */
 export const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Enter a valid date.');
 

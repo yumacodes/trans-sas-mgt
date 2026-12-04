@@ -40,6 +40,7 @@ import { stockItemsRouter } from './modules/stock-items';
 import { usersRouter } from './modules/users';
 import { websiteEnquiriesRouter, websiteRouter } from './modules/website';
 import { socialRouter } from './modules/social';
+import { leaveRouter } from './modules/leave';
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -136,6 +137,7 @@ export function createApp() {
   api.use('/payments', paymentsRouter);
   api.use('/messages', messagesRouter);
   api.use('/social', socialRouter);
+  api.use('/leave', leaveRouter);
   api.use('/registrations', registrationsRouter);
   api.use('/stock-categories', stockCategoriesRouter);
   api.use('/stock-items', stockItemsRouter);
