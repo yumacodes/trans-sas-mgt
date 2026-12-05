@@ -57,12 +57,15 @@ export interface EmailableDocument {
   pdf: () => Promise<Buffer>;
 }
 
-/** Route handlers for `POST /:id/email` on a document router. */
-export function documentEmailRoute(opts: {
+/** A document that can be sent from its Email and WhatsApp tabs. */
+export interface DocumentSendOptions {
   permission: Permission;
   entityType: string;
   load: (id: string) => Promise<EmailableDocument>;
-}): RequestHandler[] {
+}
+
+/** Route handlers for `POST /:id/email` on a document router. */
+export function documentEmailRoute(opts: DocumentSendOptions): RequestHandler[] {
   return [
     requirePermission(opts.permission),
     documentEmailLimiter,

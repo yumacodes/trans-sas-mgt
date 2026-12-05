@@ -31,7 +31,8 @@ import { nextDocumentNumber, peekDocumentNumber } from '../services/document-num
 import { recordMovement } from '../services/inventory';
 import { notify, notifyLowStock } from '../services/notifications';
 import { pdfCompany } from '../services/pdf-company';
-import { documentEmailRoute } from '../services/document-email';
+import { documentEmailRoute, type DocumentSendOptions } from '../services/document-email';
+import { documentWhatsAppRoute } from '../services/document-whatsapp';
 import { assertStockItemsExist, customerOptions, resolveClient, stockItemOptions } from '../services/pickers';
 import { renderWaybillPdf } from '../services/waybill-pdf';
 import { deleteRecord, onlyWhen } from '../services/delete-record';
@@ -225,21 +226,22 @@ waybillsRouter.get('/:id/pdf', async (req, res) => {
   res.send(pdf);
 });
 
-waybillsRouter.post(
-  '/:id/email',
-  ...documentEmailRoute({
-    permission: 'waybills.manage',
-    entityType: 'waybill',
-    load: async (id) => {
-      const waybill = toDto(await loadWaybill(prisma, id));
-      return {
-        number: waybill.number,
-        recipientName: waybill.recipientName,
-        pdf: async () => renderWaybillPdf(waybill, await pdfCompany('Waybill')),
-      };
-    },
-  }),
-);
+/** What the Email and WhatsApp tabs send for this record. */
+const documentSend: DocumentSendOptions = {
+  permission: 'waybills.manage',
+  entityType: 'waybill',
+  load: async (id) => {
+    const waybill = toDto(await loadWaybill(prisma, id));
+    return {
+      number: waybill.number,
+      recipientName: waybill.recipientName,
+      pdf: async () => renderWaybillPdf(waybill, await pdfCompany('Waybill')),
+    };
+  },
+};
+
+waybillsRouter.post('/:id/email', ...documentEmailRoute(documentSend));
+waybillsRouter.post('/:id/whatsapp', ...documentWhatsAppRoute(documentSend));
 
 waybillsRouter.post('/', requirePermission('waybills.manage'), idempotent, async (req, res) => {
   const ctx = getAuth(req);

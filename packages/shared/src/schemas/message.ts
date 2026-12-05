@@ -1,11 +1,13 @@
 import { z } from 'zod';
 import { listQuerySchema, optionalText, requiredText, uuid } from './common';
 import { ORGANIZATION_TYPES } from './client';
+import { WHATSAPP_TEXT_MAX } from './whatsapp';
 
 /**
  * Outbound messages to clients and staff (the Communication module).
  *
- * A message is composed once and delivered to every resolved recipient by email.
+ * A message is composed once and delivered to every resolved recipient by email or on
+ * WhatsApp. On WhatsApp the subject is only a title for the history; it is not sent.
  * The recipient list is always resolved on the server from the audience and filters,
  * so the browser cannot widen it; `recipientIds` can only narrow it.
  */
@@ -23,6 +25,13 @@ export const MESSAGE_AUDIENCE_DESCRIPTIONS: Record<MessageAudience, string> = {
   clients: 'Organizations in the client directory that have an email address.',
   users: 'Employees: people with a user account in this application.',
   branch_managers: 'Branch admins: the user assigned as manager of each branch.',
+};
+
+export const MESSAGE_CHANNELS = ['email', 'whatsapp'] as const;
+export type MessageChannel = (typeof MESSAGE_CHANNELS)[number];
+export const MESSAGE_CHANNEL_LABELS: Record<MessageChannel, string> = {
+  email: 'Email',
+  whatsapp: 'WhatsApp',
 };
 
 export const MESSAGE_STATUSES = ['queued', 'sending', 'sent', 'partially_sent', 'failed'] as const;
@@ -147,6 +156,7 @@ const UNKNOWN_TOKEN = (token: string, audience: MessageAudience) =>
   `"{{${token}}}" is not available for ${MESSAGE_AUDIENCE_LABELS[audience].toLowerCase()}. Use one of the merge fields listed beside the message.`;
 
 const base = z.object({
+  channel: z.enum(MESSAGE_CHANNELS).default('email'),
   audience: z.enum(MESSAGE_AUDIENCES, {
     required_error: 'Choose who should receive this message.',
   }),
@@ -162,11 +172,36 @@ const base = z.object({
     .default([]),
 });
 
-/** Rejects merge fields that the chosen audience cannot fill in. */
-function checkTokens(
-  value: { audience: MessageAudience; subject?: string | null; body?: string | null },
+/** WhatsApp sends one file with the text as its caption, and caps the text length. */
+function checkChannel(
+  value: { channel?: MessageChannel; body?: string | null; attachmentIds?: string[] },
   ctx: z.RefinementCtx,
 ) {
+  if (value.channel !== 'whatsapp') return;
+  if ((value.attachmentIds?.length ?? 0) > 1) {
+    ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['attachmentIds'], message: 'A WhatsApp message can carry one file.' });
+  }
+  if (value.body && value.body.length > WHATSAPP_TEXT_MAX) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ['body'],
+      message: `Keep WhatsApp messages to ${WHATSAPP_TEXT_MAX} characters or fewer.`,
+    });
+  }
+}
+
+/** Rejects merge fields that the chosen audience cannot fill in. */
+function checkTokens(
+  value: {
+    audience: MessageAudience;
+    channel?: MessageChannel;
+    subject?: string | null;
+    body?: string | null;
+    attachmentIds?: string[];
+  },
+  ctx: z.RefinementCtx,
+) {
+  checkChannel(value, ctx);
   const allowed = new Set(mergeFieldsFor(value.audience).map((f) => f.token));
   for (const field of ['subject', 'body'] as const) {
     const template = value[field];
@@ -194,6 +229,7 @@ export type MessageAudienceRequest = z.input<typeof messageAudienceRequestSchema
 
 export const messageListQuerySchema = listQuerySchema.extend({
   audience: z.enum(MESSAGE_AUDIENCES).optional(),
+  channel: z.enum(MESSAGE_CHANNELS).optional(),
   status: z.enum(MESSAGE_STATUSES).optional(),
 });
 
@@ -204,6 +240,9 @@ export interface AudienceRecipientDto {
   id: string;
   name: string;
   email: string | null;
+  phone: string | null;
+  /** Where the chosen channel delivers: the email address or WhatsApp number. Null = skipped. */
+  contact: string | null;
   /** Secondary line for the review list (client code, branch, role). */
   detail: string | null;
 }
@@ -211,14 +250,15 @@ export interface AudienceRecipientDto {
 export interface MessageAudiencePreviewDto {
   /** Everyone matching the audience and filters. */
   total: number;
-  /** Those with an email address, i.e. who would actually be sent to. */
+  /** Those with an address for the channel, i.e. who would actually be sent to. */
   deliverable: number;
-  withoutEmail: number;
+  /** Those with no email address (email) or no valid WhatsApp number (WhatsApp). */
+  withoutContact: number;
   /** Capped at MESSAGE_RECIPIENT_PREVIEW_LIMIT; `truncated` says whether more exist. */
   recipients: AudienceRecipientDto[];
   truncated: boolean;
   /** The message as the first deliverable recipient would receive it. */
-  sample: { name: string; email: string; subject: string; body: string } | null;
+  sample: { name: string; contact: string; subject: string; body: string } | null;
   /** True when more recipients match than one message may be sent to. */
   overLimit: boolean;
   limit: number;
@@ -229,6 +269,7 @@ export interface MessageRecipientDto {
   kind: MessageRecipientKind;
   name: string;
   email: string | null;
+  phone: string | null;
   status: MessageRecipientStatus;
   error: string | null;
   sentAt: string | null;
@@ -236,6 +277,7 @@ export interface MessageRecipientDto {
 
 export interface MessageDto {
   id: string;
+  channel: MessageChannel;
   audience: MessageAudience;
   filters: MessageFilters;
   subject: string;

@@ -29,8 +29,10 @@ import { iso } from '../lib/serialize';
 import { parse } from '../lib/validate';
 import { actorFrom, recordAudit } from '../services/audit';
 import { emailConfig, verifyEmailTransport } from '../services/email';
+import { whatsappConfig } from '../services/whatsapp';
 import {
-  assertEmailAvailable,
+  assertChannelAvailable,
+  contactFor,
   dispatchMessage,
   finaliseMessage,
   isDispatching,
@@ -49,7 +51,7 @@ import {
 } from '../services/message-attachments';
 
 /**
- * Communication: one composed message delivered by email to clients, staff users or
+ * Communication: one composed message delivered by email or WhatsApp to clients, staff users or
  * branch managers. Sending is authorised by `messages.send`; the history needs
  * `messages.read`. Recipients are resolved server-side (see services/messaging.ts).
  */
@@ -61,6 +63,7 @@ function toDto(
 ): MessageDto {
   return {
     id: row.id,
+    channel: row.channel,
     audience: row.audience,
     filters: messageFiltersSchema.catch({}).parse(row.filters),
     subject: row.subject,
@@ -83,6 +86,7 @@ function toRecipientDto(row: MessageRecipient): MessageRecipientDto {
     kind: row.kind,
     name: row.name,
     email: row.email,
+    phone: row.phone,
     status: row.status,
     error: row.error,
     sentAt: row.sentAt ? iso(row.sentAt) : null,
@@ -97,6 +101,15 @@ messagesRouter.get(
   requireAnyPermission('messages.read', 'messages.send'),
   (_req, res) => {
     ok(res, emailConfig());
+  },
+);
+
+/** Whether WhatsApp (SMESS) is set up. Drives the WhatsApp notice on the Communication page. */
+messagesRouter.get(
+  '/whatsapp-config',
+  requireAnyPermission('messages.read', 'messages.send'),
+  (_req, res) => {
+    ok(res, whatsappConfig());
   },
 );
 
@@ -117,16 +130,18 @@ messagesRouter.post('/audience', requirePermission('messages.send'), async (req,
   const resolved = await resolveRecipients(ctx, input.audience, input.filters, input.recipientIds);
   const overLimit = overRecipientLimit(resolved);
   const recipients = resolved.slice(0, MESSAGE_MAX_RECIPIENTS);
-  const deliverable = recipients.filter((r) => r.email);
+  const deliverable = recipients.filter((r) => contactFor(r, input.channel));
   const first = deliverable[0];
   const preview: MessageAudiencePreviewDto = {
     total: recipients.length,
     deliverable: deliverable.length,
-    withoutEmail: recipients.length - deliverable.length,
+    withoutContact: recipients.length - deliverable.length,
     recipients: recipients.slice(0, MESSAGE_RECIPIENT_PREVIEW_LIMIT).map((r) => ({
       id: r.id,
       name: r.name,
       email: r.email,
+      phone: r.phone,
+      contact: contactFor(r, input.channel),
       detail: r.detail,
     })),
     truncated: recipients.length > MESSAGE_RECIPIENT_PREVIEW_LIMIT,
@@ -134,7 +149,7 @@ messagesRouter.post('/audience', requirePermission('messages.send'), async (req,
       first && (input.subject || input.body)
         ? {
             name: first.name,
-            email: first.email!,
+            contact: contactFor(first, input.channel)!,
             subject: renderTemplate(input.subject ?? '', first.values),
             body: renderTemplate(input.body ?? '', first.values),
           }
@@ -149,6 +164,7 @@ messagesRouter.get('/', requirePermission('messages.read'), async (req, res) => 
   const query = parse(messageListQuerySchema, req.query);
   const where: Prisma.MessageWhereInput = {
     ...(query.audience ? { audience: query.audience } : {}),
+    ...(query.channel ? { channel: query.channel } : {}),
     ...(query.status ? { status: query.status } : {}),
     ...(query.q ? { subject: { contains: query.q, mode: 'insensitive' } } : {}),
   };
@@ -246,7 +262,7 @@ messagesRouter.post(
   async (req, res) => {
     const ctx = getAuth(req);
     const input = parse(messageInputSchema, req.body);
-    assertEmailAvailable();
+    assertChannelAvailable(input.channel);
 
     const resolved = await resolveRecipients(
       ctx,
@@ -259,18 +275,21 @@ messagesRouter.post(
         `This would send to more than ${MESSAGE_MAX_RECIPIENTS} recipients. Narrow the audience with the filters, or send it in smaller groups.`,
       );
     }
-    const deliverable = resolved.filter((r) => r.email);
+    const deliverable = resolved.filter((r) => contactFor(r, input.channel));
     if (deliverable.length === 0) {
       const message =
         resolved.length === 0
           ? 'No one matches this audience. Change the filters and try again.'
-          : 'None of the selected recipients has an email address on record, so there is no one to send to.';
+          : input.channel === 'whatsapp'
+            ? 'None of the selected recipients has a valid phone number on record, so there is no one to send to.'
+            : 'None of the selected recipients has an email address on record, so there is no one to send to.';
       throw new AppError('VALIDATION_FAILED', message, { recipientIds: message });
     }
 
     const message = await prisma.$transaction(async (tx) => {
       const row = await tx.message.create({
         data: {
+          channel: input.channel,
           audience: input.audience,
           filters: input.filters as Prisma.InputJsonValue,
           subject: input.subject,
@@ -279,7 +298,7 @@ messagesRouter.post(
           recipientCount: resolved.length,
           skippedCount: resolved.length - deliverable.length,
           createdById: ctx.profileId,
-          recipients: { createMany: { data: recipientCreateData(resolved) } },
+          recipients: { createMany: { data: recipientCreateData(resolved, input.channel) } },
         },
         include,
       });
@@ -288,12 +307,13 @@ messagesRouter.post(
         action: 'message.sent',
         entityType: 'message',
         entityId: row.id,
-        summary: `Message "${row.subject}" queued for ${deliverable.length} recipient(s)`,
+        summary: `${input.channel === 'whatsapp' ? 'WhatsApp message' : 'Message'} "${row.subject}" queued for ${deliverable.length} recipient(s)`,
         changes: {
+          channel: input.channel,
           audience: input.audience,
           filters: input.filters,
           recipients: deliverable.length,
-          withoutEmail: resolved.length - deliverable.length,
+          withoutContact: resolved.length - deliverable.length,
           attachments: files.map((f) => f.originalName),
         } as Prisma.InputJsonValue,
       });
@@ -313,9 +333,9 @@ messagesRouter.post(
  */
 messagesRouter.post('/:id/retry', requirePermission('messages.send'), async (req, res) => {
   const id = parse(uuid, req.params.id);
-  assertEmailAvailable();
   const message = await prisma.message.findUnique({ where: { id } });
   if (!message) throw notFound('The message');
+  assertChannelAvailable(message.channel);
   if (isDispatching(id)) {
     throw invalidState('This message is still being sent. Wait for it to finish before retrying.');
   }

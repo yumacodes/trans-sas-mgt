@@ -41,6 +41,7 @@ import { usersRouter } from './modules/users';
 import { websiteEnquiriesRouter, websiteRouter } from './modules/website';
 import { socialRouter } from './modules/social';
 import { leaveRouter } from './modules/leave';
+import { whatsappWebhookRouter } from './modules/whatsapp-webhook';
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -87,7 +88,13 @@ export function createApp() {
   );
   // Spreadsheet imports send up to 1,000 rows at once; the public website's requests are small.
   const largeJson = express.json({ limit: '5mb' });
-  const smallJson = express.json({ limit: '32kb' });
+  // The raw bytes are kept for webhooks that sign the body (WhatsApp delivery reports).
+  const smallJson = express.json({
+    limit: '32kb',
+    verify: (req, _res, buf) => {
+      (req as typeof req & { rawBody?: Buffer }).rawBody = buf;
+    },
+  });
   app.use((req, res, next) => (req.url.startsWith(publicPath) ? smallJson : largeJson)(req, res, next));
 
   app.get('/health', (_req, res) => {
@@ -109,6 +116,7 @@ export function createApp() {
   api.use('/auth', authRouter);
   api.use('/jobs', jobsRouter);
   // The public website: catalogue and product requests, no session.
+  api.use('/public/whatsapp', whatsappWebhookRouter);
   api.use('/public', websiteRouter);
   api.use(authenticate);
   api.use('/me', meRouter);

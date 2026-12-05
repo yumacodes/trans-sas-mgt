@@ -31,6 +31,7 @@ import { pdfCompany } from '../services/pdf-company';
 import { renderProformaPdf } from '../services/proforma-pdf';
 import { assertStockItemsExist, customerOptions, lastPrices, resolveClient, stockItemOptions } from '../services/pickers';
 import { deleteRecord, onlyWhen } from '../services/delete-record';
+import { documentWhatsAppLimiter, sendDocumentOnWhatsApp } from '../services/document-whatsapp';
 
 /**
  * Proforma invoices. A proforma is a quotation: it never moves stock or counts as
@@ -462,6 +463,21 @@ proformasRouter.post('/:id/email', requirePermission('proformas.manage'), emailL
     return updated;
   });
   ok(res, toDto(row));
+});
+
+/** Sends the proforma on WhatsApp; like emailing it, this issues a draft. */
+proformasRouter.post('/:id/whatsapp', requirePermission('proformas.manage'), documentWhatsAppLimiter, async (req, res) => {
+  const id = parse(uuid, req.params.id);
+  const proforma = toDto(await loadProforma(id));
+  await sendDocumentOnWhatsApp(req, 'proforma', id, {
+    number: proforma.number,
+    recipientName: proforma.customerName,
+    pdf: () => pdfFor(proforma),
+  });
+  if (proforma.status === 'draft') {
+    await prisma.proforma.updateMany({ where: { id, status: 'draft' }, data: { status: 'issued' } });
+  }
+  ok(res, toDto(await loadProforma(id)));
 });
 
 /** Deletes a record nothing depends on; anything already in use is cancelled or archived instead. */

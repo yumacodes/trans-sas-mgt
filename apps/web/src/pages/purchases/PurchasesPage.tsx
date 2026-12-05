@@ -24,6 +24,7 @@ import { useKeepInput } from '@/components/app/useKeepInput';
 import { AttachmentsPanel } from '@/components/app/AttachmentsPanel';
 import { useOpenParam } from '@/components/app/useOpenParam';
 import { DocumentEmailComposer } from '@/components/app/DocumentEmailComposer';
+import { DocumentWhatsAppComposer } from '@/components/app/DocumentWhatsAppComposer';
 import { BranchField, BranchFilter } from '@/components/app/BranchControls';
 import { CellLink, DataTable, FilterSelect } from '@/components/app/DataTable';
 import { ConfirmDialog, FormDialog } from '@/components/app/dialogs';
@@ -353,6 +354,21 @@ function PurchaseDetailModal({
                             recipientName={p.supplier.name}
                             defaultTo={null}
                             defaultSubject={`Purchase order ${p.number}`}
+                            intro={`Please find attached our purchase order ${p.number}.`}
+                          />
+                        ),
+                      },
+                      {
+                        value: 'whatsapp',
+                        label: 'WhatsApp',
+                        content: (
+                          <DocumentWhatsAppComposer
+                            key={p.id}
+                            path={`/purchases/${p.id}`}
+                            number={p.number}
+                            documentLabel="purchase order"
+                            recipientName={p.supplier.name}
+                            defaultPhone={null}
                             intro={`Please find attached our purchase order ${p.number}.`}
                           />
                         ),

@@ -25,7 +25,8 @@ import { actorFrom, recordAudit } from '../services/audit';
 import { assertBranchAccess, branchGuard, canAccessBranch, optionalBranchWhere, resolveDocumentBranch } from '../services/branch-scope';
 import { nextDocumentNumber, peekDocumentNumber } from '../services/document-numbers';
 import { pdfCompany } from '../services/pdf-company';
-import { documentEmailRoute } from '../services/document-email';
+import { documentEmailRoute, type DocumentSendOptions } from '../services/document-email';
+import { documentWhatsAppRoute } from '../services/document-whatsapp';
 import { customerOptions, resolveClient } from '../services/pickers';
 import { deleteRecord, onlyWhen } from '../services/delete-record';
 
@@ -175,21 +176,22 @@ acceptanceLettersRouter.get('/:id/pdf', async (req, res) => {
   res.send(pdf);
 });
 
-acceptanceLettersRouter.post(
-  '/:id/email',
-  ...documentEmailRoute({
-    permission: 'acceptance.manage',
-    entityType: 'acceptance',
-    load: async (id) => {
-      const letter = toDto(await loadLetter(prisma, id));
-      return {
-        number: letter.number,
-        recipientName: letter.recipientName,
-        pdf: async () => renderAcceptancePdf(letter, await pdfCompany('Acceptance Letter')),
-      };
-    },
-  }),
-);
+/** What the Email and WhatsApp tabs send for this record. */
+const documentSend: DocumentSendOptions = {
+  permission: 'acceptance.manage',
+  entityType: 'acceptance',
+  load: async (id) => {
+    const letter = toDto(await loadLetter(prisma, id));
+    return {
+      number: letter.number,
+      recipientName: letter.recipientName,
+      pdf: async () => renderAcceptancePdf(letter, await pdfCompany('Acceptance Letter')),
+    };
+  },
+};
+
+acceptanceLettersRouter.post('/:id/email', ...documentEmailRoute(documentSend));
+acceptanceLettersRouter.post('/:id/whatsapp', ...documentWhatsAppRoute(documentSend));
 
 acceptanceLettersRouter.post('/', requirePermission('acceptance.manage'), idempotent, async (req, res) => {
   const ctx = getAuth(req);

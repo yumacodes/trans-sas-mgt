@@ -12,6 +12,7 @@ import {
   type ProformaStatus,
 } from '@tsm/shared';
 import { AttachmentsPanel } from '@/components/app/AttachmentsPanel';
+import { DocumentWhatsAppComposer } from '@/components/app/DocumentWhatsAppComposer';
 import { reportFailure } from '@/components/app/OperationFeedback';
 import { useAuth } from '@/auth/AuthProvider';
 import { Field } from '@/components/app/form';
@@ -332,6 +333,22 @@ export function ProformaDetailModal({ proformaId, onOpenChange, onEdit, initialT
                       value: 'email',
                       label: 'Email',
                       content: <EmailComposer key={p.id} proforma={p} onSent={refresh} />,
+                    },
+                    {
+                      value: 'whatsapp',
+                      label: 'WhatsApp',
+                      content: (
+                        <DocumentWhatsAppComposer
+                          key={p.id}
+                          path={`/proformas/${p.id}`}
+                          number={p.number}
+                          documentLabel="proforma"
+                          recipientName={p.customerName}
+                          defaultPhone={p.customerPhone}
+                          intro={`Please find attached proforma invoice ${p.number} for ${formatMoney(p.total, p.currency)}.`}
+                          onSent={refresh}
+                        />
+                      ),
                     },
                   ]
                 : []),

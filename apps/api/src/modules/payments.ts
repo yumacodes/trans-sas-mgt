@@ -23,7 +23,8 @@ import { assertBranchAccess, branchGuard, branchWhere, canAccessBranch } from '.
 import { nextDocumentNumber } from '../services/document-numbers';
 import { notify } from '../services/notifications';
 import { pdfCompany } from '../services/pdf-company';
-import { documentEmailRoute } from '../services/document-email';
+import { documentEmailRoute, type DocumentSendOptions } from '../services/document-email';
+import { documentWhatsAppRoute } from '../services/document-whatsapp';
 import { renderReceiptPdf } from '../services/receipt-pdf';
 import { saleBalance } from './sales';
 
@@ -177,21 +178,22 @@ paymentsRouter.get('/:id/pdf', async (req, res) => {
   res.send(pdf);
 });
 
-paymentsRouter.post(
-  '/:id/email',
-  ...documentEmailRoute({
-    permission: 'payments.record',
-    entityType: 'payment',
-    load: async (id) => {
-      const payment = toDto(await loadPayment(prisma, id));
-      return {
-        number: payment.number,
-        recipientName: payment.customerName,
-        pdf: async () => renderReceiptPdf(payment, await pdfCompany('Receipt')),
-      };
-    },
-  }),
-);
+/** What the Email and WhatsApp tabs send for this record. */
+const documentSend: DocumentSendOptions = {
+  permission: 'payments.record',
+  entityType: 'payment',
+  load: async (id) => {
+    const payment = toDto(await loadPayment(prisma, id));
+    return {
+      number: payment.number,
+      recipientName: payment.customerName,
+      pdf: async () => renderReceiptPdf(payment, await pdfCompany('Receipt')),
+    };
+  },
+};
+
+paymentsRouter.post('/:id/email', ...documentEmailRoute(documentSend));
+paymentsRouter.post('/:id/whatsapp', ...documentWhatsAppRoute(documentSend));
 
 paymentsRouter.post('/', requirePermission('payments.record'), idempotent, async (req, res) => {
   const ctx = getAuth(req);

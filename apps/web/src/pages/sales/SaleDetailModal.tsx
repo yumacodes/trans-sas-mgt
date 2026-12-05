@@ -6,6 +6,7 @@ import { isActiveSale, type ResponseStatus, type SaleDto, type WaybillDto } from
 import { useAuth } from '@/auth/AuthProvider';
 import { AttachmentsPanel } from '@/components/app/AttachmentsPanel';
 import { DocumentEmailComposer } from '@/components/app/DocumentEmailComposer';
+import { DocumentWhatsAppComposer } from '@/components/app/DocumentWhatsAppComposer';
 import { ConfirmDialog, ReasonDialog } from '@/components/app/dialogs';
 import { ResponseActions } from '@/components/app/ResponseActions';
 import { EntityHistory } from '@/components/app/EntityHistory';
@@ -205,6 +206,21 @@ export function SaleDetailModal({ saleId, onOpenChange, onEdit }: Props) {
                             recipientName={s.customerName}
                             defaultTo={s.customerEmail}
                             defaultSubject={`Invoice ${s.number}`}
+                            intro={`Please find attached invoice ${s.number} for ${formatMoney(s.total, s.currency)}.`}
+                          />
+                        ),
+                      },
+                      {
+                        value: 'whatsapp',
+                        label: 'WhatsApp',
+                        content: (
+                          <DocumentWhatsAppComposer
+                            key={s.id}
+                            path={`/sales/${s.id}`}
+                            number={s.number}
+                            documentLabel="invoice"
+                            recipientName={s.customerName}
+                            defaultPhone={s.customerPhone}
                             intro={`Please find attached invoice ${s.number} for ${formatMoney(s.total, s.currency)}.`}
                           />
                         ),

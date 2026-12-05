@@ -37,7 +37,8 @@ import { notifyLowStock } from '../services/notifications';
 import { pdfCompany } from '../services/pdf-company';
 import { assertStockItemsExist, customerOptions, lastPrices, resolveClient, stockItemOptions } from '../services/pickers';
 import { renderProformaPdf } from '../services/proforma-pdf';
-import { documentEmailRoute } from '../services/document-email';
+import { documentEmailRoute, type DocumentSendOptions } from '../services/document-email';
+import { documentWhatsAppRoute } from '../services/document-whatsapp';
 import { deleteRecord, onlyWhen } from '../services/delete-record';
 
 /**
@@ -232,17 +233,18 @@ salesRouter.get('/:id/pdf', async (req, res) => {
   res.send(pdf);
 });
 
-salesRouter.post(
-  '/:id/email',
-  ...documentEmailRoute({
-    permission: 'sales.manage',
-    entityType: 'sale',
-    load: async (id) => {
-      const sale = toDto(await loadSale(prisma, id));
-      return { number: sale.number, recipientName: sale.customerName, pdf: () => salePdf(sale) };
-    },
-  }),
-);
+/** What the Email and WhatsApp tabs send for this record. */
+const documentSend: DocumentSendOptions = {
+  permission: 'sales.manage',
+  entityType: 'sale',
+  load: async (id) => {
+    const sale = toDto(await loadSale(prisma, id));
+    return { number: sale.number, recipientName: sale.customerName, pdf: () => salePdf(sale) };
+  },
+};
+
+salesRouter.post('/:id/email', ...documentEmailRoute(documentSend));
+salesRouter.post('/:id/whatsapp', ...documentWhatsAppRoute(documentSend));
 
 /** Copies a sale into a new draft, for repeat orders. */
 salesRouter.post('/:id/duplicate', requirePermission('sales.manage'), async (req, res) => {

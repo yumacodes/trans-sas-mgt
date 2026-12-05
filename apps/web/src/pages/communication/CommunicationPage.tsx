@@ -4,6 +4,8 @@ import { Send } from 'lucide-react';
 import {
   MESSAGE_AUDIENCE_LABELS,
   MESSAGE_AUDIENCES,
+  MESSAGE_CHANNEL_LABELS,
+  MESSAGE_CHANNELS,
   MESSAGE_STATUSES,
   MESSAGE_STATUS_LABELS,
   type MessageDto,
@@ -31,7 +33,7 @@ import { MessageDetailModal } from './MessageDetailModal';
  */
 export default function CommunicationPage() {
   const { can } = useAuth();
-  const state = useTableState(['audience', 'status'], { sort: 'createdAt:desc' });
+  const state = useTableState(['audience', 'channel', 'status'], { sort: 'createdAt:desc' });
   const result = useListQuery<MessageDto>(
     qk.messages,
     '/messages',
@@ -58,6 +60,13 @@ export default function CommunicationPage() {
         <CellLink onClick={() => setViewId(row.original.id)}>
           <span className="font-medium">{row.original.subject}</span>
         </CellLink>
+      ),
+    },
+    {
+      id: 'channel',
+      header: 'Channel',
+      cell: ({ row }) => (
+        <Badge tone={row.original.channel === 'whatsapp' ? 'success' : 'neutral'}>{MESSAGE_CHANNEL_LABELS[row.original.channel]}</Badge>
       ),
     },
     {
@@ -98,7 +107,7 @@ export default function CommunicationPage() {
     <>
       <PageHeader
         title="Communication"
-        description="Send a tailored message to your clients, your employees or your branch admins, and keep a record of every send."
+        description="Send a tailored message by email or WhatsApp to your clients, your employees or your branch admins, and keep a record of every send."
         actions={
           can('messages.send') && (
             <Button onClick={() => setComposeOpen(true)}>
@@ -131,6 +140,12 @@ export default function CommunicationPage() {
                   value: a,
                   label: MESSAGE_AUDIENCE_LABELS[a],
                 }))}
+              />
+              <FilterSelect
+                label="Channel"
+                value={state.filters.channel}
+                onChange={(v) => state.setFilter('channel', v)}
+                options={MESSAGE_CHANNELS.map((c) => ({ value: c, label: MESSAGE_CHANNEL_LABELS[c] }))}
               />
               <FilterSelect
                 label="Status"

@@ -17,6 +17,7 @@ import { DateRangeFilter } from '@/components/app/DateRangeFilter';
 import { useKeepInput } from '@/components/app/useKeepInput';
 import { AttachmentsPanel } from '@/components/app/AttachmentsPanel';
 import { DocumentEmailComposer } from '@/components/app/DocumentEmailComposer';
+import { DocumentWhatsAppComposer } from '@/components/app/DocumentWhatsAppComposer';
 import { BranchField, BranchFilter } from '@/components/app/BranchControls';
 import { CellLink, DataTable, FilterSelect } from '@/components/app/DataTable';
 import { ConfirmDialog, FormDialog, ReasonDialog } from '@/components/app/dialogs';
@@ -284,6 +285,21 @@ function WaybillDetailModal({
                             recipientName={w.recipientName}
                             defaultTo={null}
                             defaultSubject={`Delivery note ${w.number}`}
+                            intro={`Please find attached the delivery note ${w.number} for your order.`}
+                          />
+                        ),
+                      },
+                      {
+                        value: 'whatsapp',
+                        label: 'WhatsApp',
+                        content: (
+                          <DocumentWhatsAppComposer
+                            key={w.id}
+                            path={`/waybills/${w.id}`}
+                            number={w.number}
+                            documentLabel="waybill"
+                            recipientName={w.recipientName}
+                            defaultPhone={null}
                             intro={`Please find attached the delivery note ${w.number} for your order.`}
                           />
                         ),

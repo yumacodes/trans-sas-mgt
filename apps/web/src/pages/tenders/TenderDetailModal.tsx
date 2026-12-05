@@ -5,6 +5,7 @@ import { TENDER_STATUSES, TENDER_STATUS_LABELS, type SaleDto, type TenderDto, ty
 import { useAuth } from '@/auth/AuthProvider';
 import { AttachmentsPanel } from '@/components/app/AttachmentsPanel';
 import { DocumentEmailComposer } from '@/components/app/DocumentEmailComposer';
+import { DocumentWhatsAppComposer } from '@/components/app/DocumentWhatsAppComposer';
 import { EntityHistory } from '@/components/app/EntityHistory';
 import { Field } from '@/components/app/form';
 import { useOperation } from '@/components/app/OperationFeedback';
@@ -196,6 +197,21 @@ export function TenderDetailModal({ tenderId, onOpenChange, onEdit }: Props) {
                             recipientName={t.customerName}
                             defaultTo={null}
                             defaultSubject={`Price schedule ${t.number}`}
+                            intro={`Please find attached our price schedule ${t.number}.`}
+                          />
+                        ),
+                      },
+                      {
+                        value: 'whatsapp',
+                        label: 'WhatsApp',
+                        content: (
+                          <DocumentWhatsAppComposer
+                            key={t.id}
+                            path={`/tenders/${t.id}`}
+                            number={t.number}
+                            documentLabel="price schedule"
+                            recipientName={t.customerName}
+                            defaultPhone={null}
                             intro={`Please find attached our price schedule ${t.number}.`}
                           />
                         ),

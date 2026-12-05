@@ -1,19 +1,23 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Eye, Send, Users } from 'lucide-react';
+import { Eye, Mail, MessageCircle, Send, Users } from 'lucide-react';
 import type { z } from 'zod';
 import {
   MESSAGE_AUDIENCE_DESCRIPTIONS,
   MESSAGE_AUDIENCE_LABELS,
   MESSAGE_AUDIENCES,
   MESSAGE_BODY_MAX,
+  MESSAGE_CHANNEL_LABELS,
+  MESSAGE_CHANNELS,
+  WHATSAPP_TEXT_MAX,
   mergeFieldsFor,
   messageInputSchema,
   ORGANIZATION_TYPE_LABELS,
   ORGANIZATION_TYPES,
   type MessageAudience,
   type MessageAudiencePreviewDto,
+  type MessageChannel,
   type MessageDto,
   type MessageInput,
 } from '@tsm/shared';
@@ -44,7 +48,22 @@ import { qk } from '@/lib/queryKeys';
 
 type Output = z.output<typeof messageInputSchema>;
 
+/** Words that change with the channel. */
+const WORDING: Record<MessageChannel, { verb: string; missing: string; noneReachable: string }> = {
+  email: {
+    verb: 'emailed',
+    missing: 'no email address',
+    noneReachable: 'None of the people in this audience has an email address on record, so there is no one to send to.',
+  },
+  whatsapp: {
+    verb: 'sent on WhatsApp',
+    missing: 'no valid phone number',
+    noneReachable: 'None of the people in this audience has a valid phone number on record, so there is no one to send to.',
+  },
+};
+
 const DEFAULTS: MessageInput = {
+  channel: 'email',
   audience: 'clients',
   filters: { status: 'active', registeredOnly: false, activeOnly: true },
   subject: '',
@@ -82,6 +101,10 @@ export function ComposeMessage({
   const { errors } = form.formState;
   const values = form.watch();
   const audience = (values.audience ?? 'clients') as MessageAudience;
+  const channel = (values.channel ?? 'email') as MessageChannel;
+  const wording = WORDING[channel];
+  const whatsapp = channel === 'whatsapp';
+  const bodyMax = whatsapp ? WHATSAPP_TEXT_MAX : MESSAGE_BODY_MAX;
   // `watch` returns a new object each render, so the audience request and the effects
   // below key off a stable serialisation of the filters instead.
   const filterKey = JSON.stringify(values.filters ?? {});
@@ -102,16 +125,16 @@ export function ComposeMessage({
   // choice made for the previous set no longer applies.
   useEffect(() => {
     setSelection('all');
-  }, [audience, filterKey]);
+  }, [audience, filterKey, channel]);
 
   const audienceQuery = useQuery({
-    queryKey: [...qk.messageAudience, audience, filterKey],
-    queryFn: () => api.post<MessageAudiencePreviewDto>('/messages/audience', { audience, filters }),
+    queryKey: [...qk.messageAudience, channel, audience, filterKey],
+    queryFn: () => api.post<MessageAudiencePreviewDto>('/messages/audience', { channel, audience, filters }),
   });
   const resolved = audienceQuery.data;
 
   const deliverableIds = useMemo(
-    () => (resolved?.recipients ?? []).filter((r) => r.email).map((r) => r.id),
+    () => (resolved?.recipients ?? []).filter((r) => r.contact).map((r) => r.id),
     [resolved],
   );
   const chosen = selection === 'all' ? deliverableIds : [...selection];
@@ -126,6 +149,7 @@ export function ComposeMessage({
   };
 
   const payloadFor = (data: Output) => ({
+    channel: data.channel,
     audience: data.audience,
     filters: data.filters,
     subject: data.subject,
@@ -145,9 +169,7 @@ export function ComposeMessage({
         body: data.body || '(no message yet)',
       });
       if (!result.sample) {
-        setPreviewError(
-          'There is no one to preview: no recipient in this audience has an email address.',
-        );
+        setPreviewError(`There is no one to preview: no recipient in this audience has ${wording.missing.replace(/^no /, 'a ')}.`);
         return;
       }
       setPreview(result.sample);
@@ -187,11 +209,13 @@ export function ComposeMessage({
       setFormError('A file could not be uploaded. Remove it, or remove it and attach it again.');
       return;
     }
+    if (whatsapp && attachments.ids.length > 1) {
+      setFormError('A WhatsApp message can carry one file. Remove the others, or send them by email.');
+      return;
+    }
     if (recipientTotal === 0) {
       setFormError(
-        resolved && resolved.total > 0
-          ? 'None of the people in this audience has an email address on record, so there is no one to send to.'
-          : 'No one matches this audience. Change the filters and try again.',
+        resolved && resolved.total > 0 ? wording.noneReachable : 'No one matches this audience. Change the filters and try again.',
       );
       return;
     }
@@ -244,11 +268,41 @@ export function ComposeMessage({
         isDirty={form.formState.isDirty}
         size="xl"
         title="Send message"
-        description="Write once and email everyone in the chosen group, personalised with merge fields."
+        description="Write once and send it to everyone in the chosen group by email or WhatsApp, personalised with merge fields."
       >
       <form onSubmit={onSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
         <DialogBody className="space-y-6">
           <FormError message={formError} />
+
+          <div>
+            <p className="text-sm font-medium text-ink">Send by</p>
+            <div role="radiogroup" aria-label="Send by" className="mt-1.5 inline-flex rounded-xl border border-border bg-surface p-1">
+              {MESSAGE_CHANNELS.map((option) => {
+                const Icon = option === 'whatsapp' ? MessageCircle : Mail;
+                return (
+                  <button
+                    key={option}
+                    type="button"
+                    role="radio"
+                    aria-checked={channel === option}
+                    onClick={() => form.setValue('channel', option, { shouldDirty: true })}
+                    className={
+                      channel === option
+                        ? 'flex items-center gap-1.5 rounded-lg bg-accent px-4 py-1.5 text-sm font-medium text-white'
+                        : 'flex items-center gap-1.5 rounded-lg px-4 py-1.5 text-sm font-medium text-ink-muted hover:text-ink'
+                    }
+                  >
+                    <Icon className="size-4" aria-hidden /> {MESSAGE_CHANNEL_LABELS[option]}
+                  </button>
+                );
+              })}
+            </div>
+            {whatsapp && (
+              <p className="mt-1.5 text-xs text-ink-muted">
+                Sent from the company WhatsApp number to each person’s phone number on record.
+              </p>
+            )}
+          </div>
 
           <Field label="Send to" required hint={MESSAGE_AUDIENCE_DESCRIPTIONS[audience]}>
             <NativeSelect
@@ -345,13 +399,19 @@ export function ComposeMessage({
             error={audienceQuery.isError ? errorMessage(audienceQuery.error) : null}
             onRetry={() => void audienceQuery.refetch()}
             resolved={resolved}
+            channel={channel}
             chosenCount={recipientTotal}
             narrowed={selection !== 'all'}
             onReview={() => setShowRecipients(true)}
             onResetSelection={() => setSelection('all')}
           />
 
-          <Field label="Subject" required error={errors.subject?.message}>
+          <Field
+            label={whatsapp ? 'Title' : 'Subject'}
+            required
+            error={errors.subject?.message}
+            hint={whatsapp ? 'For the message history only; it isn’t sent on WhatsApp.' : undefined}
+          >
             <Input maxLength={200} {...form.register('subject')} />
           </Field>
 
@@ -359,12 +419,12 @@ export function ComposeMessage({
             label="Message"
             required
             error={errors.body?.message}
-            hint={`Plain text. ${MESSAGE_BODY_MAX.toLocaleString()} characters maximum.`}
+            hint={`Plain text. ${bodyMax.toLocaleString()} characters maximum.`}
           >
             <Textarea
               rows={14}
               className="min-h-[18rem]"
-              maxLength={MESSAGE_BODY_MAX}
+              maxLength={bodyMax}
               {...bodyField}
               ref={(el) => {
                 bodyField.ref(el);
@@ -373,7 +433,10 @@ export function ComposeMessage({
             />
           </Field>
 
-          <Field label="Attachments" hint="Every recipient receives the same files.">
+          <Field
+            label="Attachments"
+            hint={whatsapp ? 'One file, sent with the message as its caption.' : 'Every recipient receives the same files.'}
+          >
             <AttachmentPicker state={attachments} />
           </Field>
 
@@ -418,6 +481,7 @@ export function ComposeMessage({
         open={showRecipients}
         onOpenChange={setShowRecipients}
         resolved={resolved}
+        channel={channel}
         isChosen={(id) => (selection === 'all' ? deliverableIds.includes(id) : selection.has(id))}
         onToggle={toggleRecipient}
         onSelectAll={() => setSelection('all')}
@@ -429,13 +493,17 @@ export function ComposeMessage({
           <DialogHeader>
             <DialogTitle>Preview</DialogTitle>
             <DialogDescription>
-              {preview ? `As ${preview.name} <${preview.email}> will receive it.` : ''}
+              {preview ? `As ${preview.name} (${preview.contact}) will receive it${whatsapp ? ' on WhatsApp' : ''}.` : ''}
             </DialogDescription>
           </DialogHeader>
           <DialogBody>
-            <p className="eyebrow">Subject</p>
-            <p className="mt-1 text-sm font-medium text-ink">{preview?.subject}</p>
-            <p className="eyebrow mt-4">Message</p>
+            {!whatsapp && (
+              <>
+                <p className="eyebrow">Subject</p>
+                <p className="mt-1 text-sm font-medium text-ink">{preview?.subject}</p>
+              </>
+            )}
+            <p className={whatsapp ? 'eyebrow' : 'eyebrow mt-4'}>Message</p>
             <p className="mt-1 whitespace-pre-line rounded-2xl bg-surface-muted/60 p-5 text-sm text-ink">
               {preview?.body}
             </p>
@@ -458,18 +526,17 @@ export function ComposeMessage({
         description={
           <div className="space-y-2">
             <p>
-              <strong>{MESSAGE_AUDIENCE_LABELS[audience]}</strong> — the message will be emailed
+              <strong>{MESSAGE_AUDIENCE_LABELS[audience]}</strong> — the message will be {wording.verb}{' '}
               immediately and cannot be recalled.
             </p>
-            {resolved && resolved.withoutEmail > 0 && selection === 'all' && (
+            {resolved && resolved.withoutContact > 0 && selection === 'all' && (
               <p>
-                {formatCount(resolved.withoutEmail)} of them have no email address and will be
-                skipped.
+                {formatCount(resolved.withoutContact)} of them have {wording.missing} and will be skipped.
               </p>
             )}
             {attachments.ids.length > 0 && (
               <p>
-                {formatCount(attachments.ids.length)} file(s) attached to each email.
+                {formatCount(attachments.ids.length)} file(s) attached to each {whatsapp ? 'message' : 'email'}.
               </p>
             )}
           </div>
@@ -486,6 +553,7 @@ function RecipientSummary({
   error,
   onRetry,
   resolved,
+  channel,
   chosenCount,
   narrowed,
   onReview,
@@ -495,6 +563,7 @@ function RecipientSummary({
   error: string | null;
   onRetry: () => void;
   resolved?: MessageAudiencePreviewDto;
+  channel: MessageChannel;
   chosenCount: number;
   narrowed: boolean;
   onReview: () => void;
@@ -512,12 +581,12 @@ function RecipientSummary({
           <span className="text-ink-muted">No recipients resolved yet.</span>
         ) : (
           <span className="text-ink">
-            <strong>{formatCount(chosenCount)}</strong> recipient(s) will be emailed
+            <strong>{formatCount(chosenCount)}</strong> recipient(s) will be {WORDING[channel].verb}
             {narrowed && <span className="text-ink-muted"> (chosen individually)</span>}
-            {resolved.withoutEmail > 0 && !narrowed && (
+            {resolved.withoutContact > 0 && !narrowed && (
               <span className="text-ink-muted">
                 {' '}
-                · {formatCount(resolved.withoutEmail)} skipped, no email address
+                · {formatCount(resolved.withoutContact)} skipped, {WORDING[channel].missing}
               </span>
             )}
             {resolved.overLimit && (
@@ -557,6 +626,7 @@ function RecipientReviewDialog({
   open,
   onOpenChange,
   resolved,
+  channel,
   isChosen,
   onToggle,
   onSelectAll,
@@ -565,6 +635,7 @@ function RecipientReviewDialog({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   resolved?: MessageAudiencePreviewDto;
+  channel: MessageChannel;
   isChosen: (id: string) => boolean;
   onToggle: (id: string) => void;
   onSelectAll: () => void;
@@ -595,18 +666,18 @@ function RecipientReviewDialog({
               <li key={r.id} className="flex items-center gap-3 px-3 py-2">
                 <Checkbox
                   checked={isChosen(r.id)}
-                  disabled={!r.email}
+                  disabled={!r.contact}
                   onCheckedChange={() => onToggle(r.id)}
                   aria-label={`Include ${r.name}`}
                 />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-sm text-ink">{r.name}</span>
                   <span className="block truncate text-xs text-ink-subtle">
-                    {r.email ?? 'No email address'}
+                    {r.contact ?? (channel === 'whatsapp' ? 'No valid phone number' : 'No email address')}
                     {r.detail ? ` · ${r.detail}` : ''}
                   </span>
                 </span>
-                {!r.email && <Badge tone="neutral">Skipped</Badge>}
+                {!r.contact && <Badge tone="neutral">Skipped</Badge>}
               </li>
             ))}
           </ul>

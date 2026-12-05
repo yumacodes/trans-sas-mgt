@@ -28,7 +28,8 @@ import { nextDocumentNumber, peekDocumentNumber } from '../services/document-num
 import { recordMovement } from '../services/inventory';
 import { notifyPermission } from '../services/notifications';
 import { pdfCompany } from '../services/pdf-company';
-import { documentEmailRoute } from '../services/document-email';
+import { documentEmailRoute, type DocumentSendOptions } from '../services/document-email';
+import { documentWhatsAppRoute } from '../services/document-whatsapp';
 import { assertStockItemsExist, stockItemOptions } from '../services/pickers';
 import { renderProformaPdf } from '../services/proforma-pdf';
 import { deleteRecord, onlyWhen } from '../services/delete-record';
@@ -259,17 +260,18 @@ purchasesRouter.get('/:id/pdf', async (req, res) => {
   res.send(pdf);
 });
 
-purchasesRouter.post(
-  '/:id/email',
-  ...documentEmailRoute({
-    permission: 'purchases.manage',
-    entityType: 'purchase',
-    load: async (id) => {
-      const row = await loadPurchase(prisma, id);
-      return { number: row.number, recipientName: row.supplier.name, pdf: () => purchasePdf(row) };
-    },
-  }),
-);
+/** What the Email and WhatsApp tabs send for this record. */
+const documentSend: DocumentSendOptions = {
+  permission: 'purchases.manage',
+  entityType: 'purchase',
+  load: async (id) => {
+    const row = await loadPurchase(prisma, id);
+    return { number: row.number, recipientName: row.supplier.name, pdf: () => purchasePdf(row) };
+  },
+};
+
+purchasesRouter.post('/:id/email', ...documentEmailRoute(documentSend));
+purchasesRouter.post('/:id/whatsapp', ...documentWhatsAppRoute(documentSend));
 
 purchasesRouter.post('/', requirePermission('purchases.manage'), idempotent, async (req, res) => {
   const ctx = getAuth(req);

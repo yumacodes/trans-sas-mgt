@@ -23,7 +23,8 @@ import { actorFrom, recordAudit } from '../services/audit';
 import { assertBranchAccess, branchGuard, optionalBranchWhere, resolveDocumentBranch } from '../services/branch-scope';
 import { nextDocumentNumber, peekDocumentNumber } from '../services/document-numbers';
 import { pdfCompany } from '../services/pdf-company';
-import { documentEmailRoute } from '../services/document-email';
+import { documentEmailRoute, type DocumentSendOptions } from '../services/document-email';
+import { documentWhatsAppRoute } from '../services/document-whatsapp';
 import { assertStockItemsExist, customerOptions, resolveClient, stockItemOptions } from '../services/pickers';
 import { renderTenderPdf } from '../services/tender-pdf';
 import { deleteRecord, onlyWhen } from '../services/delete-record';
@@ -197,21 +198,22 @@ tendersRouter.get('/:id/pdf', async (req, res) => {
   res.send(pdf);
 });
 
-tendersRouter.post(
-  '/:id/email',
-  ...documentEmailRoute({
-    permission: 'tenders.manage',
-    entityType: 'tender',
-    load: async (id) => {
-      const tender = toDto(await loadTender(prisma, id));
-      return {
-        number: tender.number,
-        recipientName: tender.customerName,
-        pdf: async () => renderTenderPdf(tender, await pdfCompany('Price Schedule')),
-      };
-    },
-  }),
-);
+/** What the Email and WhatsApp tabs send for this record. */
+const documentSend: DocumentSendOptions = {
+  permission: 'tenders.manage',
+  entityType: 'tender',
+  load: async (id) => {
+    const tender = toDto(await loadTender(prisma, id));
+    return {
+      number: tender.number,
+      recipientName: tender.customerName,
+      pdf: async () => renderTenderPdf(tender, await pdfCompany('Price Schedule')),
+    };
+  },
+};
+
+tendersRouter.post('/:id/email', ...documentEmailRoute(documentSend));
+tendersRouter.post('/:id/whatsapp', ...documentWhatsAppRoute(documentSend));
 
 tendersRouter.post('/', requirePermission('tenders.manage'), idempotent, async (req, res) => {
   const ctx = getAuth(req);

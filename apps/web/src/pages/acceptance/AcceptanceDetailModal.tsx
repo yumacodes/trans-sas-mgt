@@ -5,6 +5,7 @@ import { ACCEPTANCE_STATUS_LABELS, type AcceptanceDto, type AcceptanceStatus } f
 import { useAuth } from '@/auth/AuthProvider';
 import { AttachmentsPanel } from '@/components/app/AttachmentsPanel';
 import { DocumentEmailComposer } from '@/components/app/DocumentEmailComposer';
+import { DocumentWhatsAppComposer } from '@/components/app/DocumentWhatsAppComposer';
 import { ConfirmDialog } from '@/components/app/dialogs';
 import { ResponseActions } from '@/components/app/ResponseActions';
 import { EntityHistory } from '@/components/app/EntityHistory';
@@ -116,6 +117,21 @@ export function AcceptanceDetailModal({ letterId, onOpenChange, onEdit }: Props)
                             recipientName={l.recipientName}
                             defaultTo={null}
                             defaultSubject={l.subject}
+                            intro={`Please find attached our letter ${l.number}.`}
+                          />
+                        ),
+                      },
+                      {
+                        value: 'whatsapp',
+                        label: 'WhatsApp',
+                        content: (
+                          <DocumentWhatsAppComposer
+                            key={l.id}
+                            path={`/acceptance-letters/${l.id}`}
+                            number={l.number}
+                            documentLabel="letter"
+                            recipientName={l.recipientName}
+                            defaultPhone={null}
                             intro={`Please find attached our letter ${l.number}.`}
                           />
                         ),

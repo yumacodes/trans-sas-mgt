@@ -8,6 +8,7 @@ import { DateRangeFilter } from '@/components/app/DateRangeFilter';
 import { AttachmentsPanel } from '@/components/app/AttachmentsPanel';
 import { useOpenParam } from '@/components/app/useOpenParam';
 import { DocumentEmailComposer } from '@/components/app/DocumentEmailComposer';
+import { DocumentWhatsAppComposer } from '@/components/app/DocumentWhatsAppComposer';
 import { BranchFilter } from '@/components/app/BranchControls';
 import { CellLink, DataTable, FilterSelect } from '@/components/app/DataTable';
 import { ReasonDialog } from '@/components/app/dialogs';
@@ -204,6 +205,21 @@ function PaymentDetailModal({
                             recipientName={p.customerName}
                             defaultTo={null}
                             defaultSubject={`Receipt ${p.number}`}
+                            intro={`Thank you for your payment of ${formatMoney(p.amount, p.currency)}. Your receipt ${p.number} is attached.`}
+                          />
+                        ),
+                      },
+                      {
+                        value: 'whatsapp',
+                        label: 'WhatsApp',
+                        content: (
+                          <DocumentWhatsAppComposer
+                            key={p.id}
+                            path={`/payments/${p.id}`}
+                            number={p.number}
+                            documentLabel="receipt"
+                            recipientName={p.customerName}
+                            defaultPhone={null}
                             intro={`Thank you for your payment of ${formatMoney(p.amount, p.currency)}. Your receipt ${p.number} is attached.`}
                           />
                         ),

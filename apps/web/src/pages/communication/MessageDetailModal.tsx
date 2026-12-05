@@ -3,6 +3,7 @@ import { RefreshCw } from 'lucide-react';
 import { reportFailure } from '@/components/app/OperationFeedback';
 import {
   MESSAGE_AUDIENCE_LABELS,
+  MESSAGE_CHANNEL_LABELS,
   MESSAGE_RECIPIENT_STATUS_LABELS,
   type MessageDetailDto,
   type MessageDto,
@@ -76,6 +77,7 @@ export function MessageDetailModal({
             <div className="space-y-4">
               <DetailList
                 items={[
+                  { label: 'Channel', value: MESSAGE_CHANNEL_LABELS[message.channel] },
                   { label: 'Audience', value: MESSAGE_AUDIENCE_LABELS[message.audience] },
                   { label: 'Sent by', value: message.createdBy?.fullName ?? 'Unknown' },
                   { label: 'Started', value: formatDateTime(message.createdAt) },
@@ -103,7 +105,7 @@ export function MessageDetailModal({
                       </span>
                     ),
                   },
-                  { label: 'Subject', value: message.subject, wide: true },
+                  { label: message.channel === 'whatsapp' ? 'Title' : 'Subject', value: message.subject, wide: true },
                 ]}
               />
               <section>
@@ -144,7 +146,7 @@ export function MessageDetailModal({
                         Recipient
                       </th>
                       <th scope="col" className="px-3 py-2 text-left font-semibold">
-                        Email
+                        {message.channel === 'whatsapp' ? 'WhatsApp number' : 'Email'}
                       </th>
                       <th scope="col" className="px-3 py-2 text-left font-semibold">
                         Outcome
@@ -158,7 +160,7 @@ export function MessageDetailModal({
                     {message.recipients.map((r) => (
                       <tr key={r.id} className="border-t border-border align-top">
                         <td className="px-3 py-2">{r.name}</td>
-                        <td className="px-3 py-2 text-ink-muted">{r.email ?? '—'}</td>
+                        <td className="px-3 py-2 text-ink-muted">{(message.channel === 'whatsapp' ? r.phone : r.email) ?? '—'}</td>
                         <td className="px-3 py-2">
                           <Badge tone={RECIPIENT_TONES[r.status]} dot>
                             {MESSAGE_RECIPIENT_STATUS_LABELS[r.status]}

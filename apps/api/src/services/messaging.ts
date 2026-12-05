@@ -3,7 +3,9 @@ import {
   MESSAGE_MAX_RECIPIENTS,
   ORGANIZATION_TYPE_LABELS,
   renderTemplate,
+  normalizeWhatsAppNumber,
   type MessageAudience,
+  type MessageChannel,
   type MessageFilters,
   type MessageRecipientKind,
 } from '@tsm/shared';
@@ -15,6 +17,13 @@ import type { AuthContext } from '../middleware/auth';
 import { assertBranchAccess, optionalBranchWhere } from '../services/branch-scope';
 import { describeSendFailure, emailConfigured, sendEmail, EMAIL_NOT_CONFIGURED } from './email';
 import { attachmentContents } from './message-attachments';
+import {
+  WHATSAPP_NOT_CONFIGURED,
+  isAccountProblem,
+  sendWhatsApp,
+  uploadWhatsAppMedia,
+  whatsappConfigured,
+} from './whatsapp';
 
 /**
  * Who a message goes to, and how it is delivered.
@@ -31,6 +40,8 @@ export interface ResolvedRecipient {
   id: string;
   name: string;
   email: string | null;
+  /** WhatsApp number in international form, or null when there is no valid one. */
+  phone: string | null;
   /** Secondary line shown in the review list. */
   detail: string | null;
   /** Merge-field values for this recipient. */
@@ -38,6 +49,12 @@ export interface ResolvedRecipient {
 }
 
 export const NO_EMAIL_REASON = 'No email address on record.';
+export const NO_PHONE_REASON = 'No valid WhatsApp number on record.';
+
+/** Where the channel delivers to this recipient, or null when it can't. */
+export function contactFor(r: { email: string | null; phone: string | null }, channel: MessageChannel) {
+  return channel === 'whatsapp' ? r.phone : r.email;
+}
 
 function firstWord(name: string) {
   return name.trim().split(/\s+/)[0] ?? name;
@@ -89,6 +106,7 @@ export async function resolveRecipients(
       id: client.id,
       name: client.name,
       email: client.email,
+      phone: normalizeWhatsAppNumber(client.phone),
       detail: [client.code, client.branch?.name].filter(Boolean).join(' · ') || null,
       values: {
         ...common,
@@ -125,6 +143,7 @@ export async function resolveRecipients(
         id: user.id,
         name: user.fullName,
         email: user.email,
+        phone: normalizeWhatsAppNumber(user.phone),
         detail: [user.roles.map((r) => r.role.name).join(', ') || 'No role', branches]
           .filter(Boolean)
           .join(' · '),
@@ -148,7 +167,7 @@ export async function resolveRecipients(
       ...(ctx.allBranches ? {} : { id: { in: [...ctx.branchIds] } }),
       ...subset,
     },
-    include: { manager: { select: { id: true, fullName: true, email: true, isActive: true } } },
+    include: { manager: { select: { id: true, fullName: true, email: true, phone: true, isActive: true } } },
     orderBy: { name: 'asc' },
     take: TAKE,
   });
@@ -159,6 +178,7 @@ export async function resolveRecipients(
       id: branch.id,
       name: branch.manager!.fullName,
       email: branch.manager!.email,
+      phone: normalizeWhatsAppNumber(branch.manager!.phone),
       detail: `${branch.name} · ${branch.code}`,
       values: {
         ...common,
@@ -215,41 +235,66 @@ export async function dispatchMessage(messageId: string): Promise<void> {
       }
     }
 
+    const whatsapp = message.channel === 'whatsapp';
+    // On WhatsApp the one file is uploaded once and sent to everyone by its id.
+    let mediaId: string | undefined;
+    if (whatsapp && files[0] && !filesError && pending.some((p) => p.phone)) {
+      try {
+        mediaId = await uploadWhatsAppMedia(files[0]);
+      } catch (err) {
+        filesError = err instanceof AppError ? err.message : 'The attached file could not be sent to WhatsApp. Try again shortly.';
+      }
+    }
+    // An account problem (unlinked number, empty wallet) fails everyone left with that reason
+    // instead of calling SMESS once per recipient; Retry picks them up once it's fixed.
+    let accountError: string | null = null;
     for (const recipient of pending) {
-      if (filesError && recipient.email) {
+      const contact = whatsapp ? recipient.phone : recipient.email;
+      if (!contact) {
         await prisma.messageRecipient.update({
           where: { id: recipient.id },
-          data: { status: 'failed', error: filesError },
+          data: { status: 'skipped', error: whatsapp ? NO_PHONE_REASON : NO_EMAIL_REASON },
         });
         continue;
       }
-      if (!recipient.email) {
+      if (filesError || accountError) {
         await prisma.messageRecipient.update({
           where: { id: recipient.id },
-          data: { status: 'skipped', error: NO_EMAIL_REASON },
+          data: { status: 'failed', error: filesError ?? accountError },
         });
         continue;
       }
       const values = (recipient.values ?? {}) as Record<string, string | null>;
       try {
-        await sendEmail({
-          to: recipient.email,
-          toName: recipient.name,
-          subject: renderTemplate(message.subject, values),
-          text: renderTemplate(message.body, values),
-          attachments: files,
-        });
+        let providerRef: string | null = null;
+        if (whatsapp) {
+          providerRef = await sendWhatsApp({
+            to: contact,
+            text: renderTemplate(message.body, values),
+            mediaId,
+            clientRef: recipient.id,
+            // A retry after a timeout can't send the same person the message twice.
+            idempotencyKey: `${recipient.id}:${message.failedCount}`,
+          });
+        } else {
+          await sendEmail({
+            to: contact,
+            toName: recipient.name,
+            subject: renderTemplate(message.subject, values),
+            text: renderTemplate(message.body, values),
+            attachments: files,
+          });
+        }
         await prisma.messageRecipient.update({
           where: { id: recipient.id },
-          data: { status: 'sent', sentAt: new Date(), error: null },
+          data: { status: 'sent', sentAt: new Date(), error: null, providerRef },
         });
       } catch (err) {
+        const reason = err instanceof AppError ? err.message : describeSendFailure(err);
+        if (isAccountProblem(err)) accountError = reason;
         await prisma.messageRecipient.update({
           where: { id: recipient.id },
-          data: {
-            status: 'failed',
-            error: err instanceof AppError ? err.message : describeSendFailure(err),
-          },
+          data: { status: 'failed', error: reason },
         });
       }
     }
@@ -304,21 +349,30 @@ export async function finaliseMessage(messageId: string) {
   });
 }
 
-export function assertEmailAvailable() {
+export function assertChannelAvailable(channel: MessageChannel) {
+  if (channel === 'whatsapp') {
+    if (!whatsappConfigured()) throw new AppError('SERVICE_UNAVAILABLE', WHATSAPP_NOT_CONFIGURED);
+    return;
+  }
   if (!emailConfigured()) throw new AppError('SERVICE_UNAVAILABLE', EMAIL_NOT_CONFIGURED);
 }
 
 export function recipientCreateData(
   recipients: ResolvedRecipient[],
+  channel: MessageChannel,
 ): Prisma.MessageRecipientCreateManyMessageInput[] {
-  return recipients.map((r) => ({
-    kind: r.kind,
-    recipientId: r.id,
-    name: r.name,
-    email: r.email,
-    values: r.values as Prisma.InputJsonValue,
-    // Recipients with no address are never attempted; they are reported as skipped.
-    status: r.email ? ('pending' as const) : ('skipped' as const),
-    error: r.email ? null : NO_EMAIL_REASON,
-  }));
+  return recipients.map((r) => {
+    const contact = contactFor(r, channel);
+    return {
+      kind: r.kind,
+      recipientId: r.id,
+      name: r.name,
+      email: r.email,
+      phone: r.phone,
+      values: r.values as Prisma.InputJsonValue,
+      // Recipients with no address are never attempted; they are reported as skipped.
+      status: contact ? ('pending' as const) : ('skipped' as const),
+      error: contact ? null : channel === 'whatsapp' ? NO_PHONE_REASON : NO_EMAIL_REASON,
+    };
+  });
 }

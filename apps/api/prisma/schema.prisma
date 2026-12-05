@@ -552,6 +552,11 @@ enum MessageAudience {
   branch_managers
 }
 
+enum MessageChannel {
+  email
+  whatsapp
+}
+
 enum MessageStatus {
   queued
   sending
@@ -578,6 +583,7 @@ enum MessageRecipientStatus {
 /// is a record of what was actually sent to whom.
 model Message {
   id             String          @id @default(uuid()) @db.Uuid
+  channel        MessageChannel  @default(email)
   audience       MessageAudience
   /// Audience filters as validated by messageFiltersSchema in packages/shared.
   filters        Json
@@ -611,6 +617,10 @@ model MessageRecipient {
   recipientId String?                @db.Uuid
   name        String
   email       String?
+  /// WhatsApp number in international form, for WhatsApp messages.
+  phone       String?
+  /// The provider's id for the send (the SMESS queue id), to match delivery reports.
+  providerRef String?
   /// Merge-field values for this recipient, applied to the message template when sent.
   values      Json                   @default("{}")
   status      MessageRecipientStatus @default(pending)
@@ -623,6 +633,7 @@ model MessageRecipient {
 
   @@index([messageId, status])
   @@index([kind, recipientId])
+  @@index([providerRef])
   @@map("message_recipients")
 }
 

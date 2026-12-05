@@ -72,6 +72,15 @@ const envSchema = z
     META_ACCESS_TOKEN: optionalEnv,
 
     /**
+     * WhatsApp through SMESS (smess.io), from the company's linked WhatsApp number.
+     * Optional: without SMESS_API_KEY the WhatsApp options explain what to set up.
+     * SMESS_WEBHOOK_SECRET verifies SMESS's delivery reports (API Keys > Delivery Webhook).
+     */
+    SMESS_API_KEY: optionalEnv,
+    SMESS_BASE_URL: z.string().trim().url().default('https://smess.io'),
+    SMESS_WEBHOOK_SECRET: optionalEnv,
+
+    /**
      * Staff sign-in with their Marina mailbox. Accounts whose email is on this domain sign in
      * with the mailbox password, checked over IMAP; other accounts keep their app password.
      * Empty = off, everyone uses app passwords.
