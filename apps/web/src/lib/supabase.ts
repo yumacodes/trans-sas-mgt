@@ -1,3 +1,4 @@
+import { markActivity } from '@/auth/idle';
 import { createClient } from '@supabase/supabase-js';
 
 const rawUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -28,6 +29,10 @@ export function isPrivilegedKey(key: string | undefined) {
 }
 
 const url = projectOrigin(rawUrl);
+
+// A password-reset link carries a brand-new session in the URL; it counts as activity, or
+// the inactivity limit would end it on arrival.
+if (typeof window !== 'undefined' && window.location.hash.includes('access_token=')) markActivity();
 
 export const privilegedKeyConfigured = isPrivilegedKey(anonKey);
 

@@ -6,6 +6,8 @@ import type { MeDto, Permission } from '@tsm/shared';
 import { api, onAuthFailure, type ApiError } from '@/lib/api';
 import { qk } from '@/lib/queryKeys';
 import { supabase } from '@/lib/supabase';
+import { IdleGuard } from './IdleGuard';
+import { clearActivity, IDLE_NOTICE, idleRemaining } from './idle';
 
 export type AuthStatus = 'loading' | 'signedOut' | 'signedIn' | 'error';
 
@@ -48,19 +50,44 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [queryClient],
   );
 
+  /**
+   * A stored session left unused past the inactivity limit (e.g. the browser was closed
+   * overnight) is ended instead of resumed. Returns true when it was.
+   */
+  const expiring = useRef(false);
+  const endIfIdle = useCallback((next: Session | null) => {
+    if (!next || idleRemaining() > 0) return false;
+    if (!expiring.current) {
+      expiring.current = true;
+      setNotice(IDLE_NOTICE);
+      void supabase.auth.signOut().finally(() => {
+        expiring.current = false;
+      });
+    }
+    return true;
+  }, []);
+
   useEffect(() => {
     let active = true;
     supabase.auth.getSession().then(({ data }) => {
       if (!active) return;
-      applySession(data.session);
+      applySession(endIfIdle(data.session) ? null : data.session);
       setSessionResolved(true);
     });
     const { data: sub } = supabase.auth.onAuthStateChange((event, next) => {
+      if (next && endIfIdle(next)) {
+        applySession(null);
+        setSessionResolved(true);
+        return;
+      }
       if (event === 'SIGNED_OUT' && currentUserId.current && !userInitiatedSignOut.current) {
         // Refresh failed or the session was revoked elsewhere.
         setNotice((existing) => existing ?? SESSION_EXPIRED_NOTICE);
       }
-      if (event === 'SIGNED_OUT') userInitiatedSignOut.current = false;
+      if (event === 'SIGNED_OUT') {
+        // A sign-out in another tab, or a revoked session, still asks for a password here.
+        userInitiatedSignOut.current = false;
+      }
       applySession(next);
       setSessionResolved(true);
     });
@@ -68,12 +95,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       active = false;
       sub.subscription.unsubscribe();
     };
-  }, [applySession]);
+  }, [applySession, endIfIdle]);
 
   const signOut = useCallback(
     async (reason?: string) => {
       userInitiatedSignOut.current = !reason;
       if (reason) setNotice(reason);
+      else clearActivity();
       try {
         await supabase.auth.signOut();
       } finally {
@@ -82,6 +110,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     },
     [applySession],
   );
+  const expireIdle = useCallback(() => void signOut(IDLE_NOTICE), [signOut]);
+  const signOutNow = useCallback(() => void signOut(), [signOut]);
 
   useEffect(
     () =>
@@ -132,7 +162,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [status, session, me, meQuery.error, permissions, signOut, notice],
   );
 
-  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
+  return (
+    <AuthContext.Provider value={value}>
+      {children}
+      {session && <IdleGuard onExpire={expireIdle} onSignOut={signOutNow} />}
+    </AuthContext.Provider>
+  );
 }
 
 export function useAuth() {

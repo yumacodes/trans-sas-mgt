@@ -9,6 +9,7 @@ import { useAuth } from '@/auth/AuthProvider';
 import { safeNextPath } from '@/auth/guards';
 import { Field, FormError } from '@/components/app/form';
 import { SessionCheck } from '@/auth/SessionCheck';
+import { markActivity } from '@/auth/idle';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { api, ApiError, errorMessage, NETWORK_ERROR_MESSAGE } from '@/lib/api';
@@ -56,6 +57,8 @@ export default function LoginPage() {
       // The API resolves a username to its account email and signs in with Supabase Auth;
       // the browser client then takes over the session (refresh, sign-out).
       const session = await api.post<LoginResultDto>('/auth/login', values);
+      // A fresh sign-in starts the inactivity clock.
+      markActivity();
       const { error } = await supabase.auth.setSession({
         access_token: session.accessToken,
         refresh_token: session.refreshToken,
