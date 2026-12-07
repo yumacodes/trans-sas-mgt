@@ -32,6 +32,9 @@ type Tab = 'all' | TransferQueue;
  */
 export default function TransfersPage() {
   const { can } = useAuth();
+  // Approvers only review; the hands-on steps belong to the help desk, logistics and branches.
+  const approver = can('transfers.approve');
+  const step = (action: 'request' | 'dispatch' | 'receive') => !approver && can(`transfers.${action}`);
   const state = useTableState(['queue', 'status', 'branchId', 'direction']);
   const counts = useTransferQueueCounts().data;
   const branches = useTransferBranches().data ?? [];
@@ -42,9 +45,9 @@ export default function TransfersPage() {
   const tabs: { value: Tab; label: string; count?: number; show: boolean }[] = [
     { value: 'all', label: 'All transfers', show: true },
     { value: 'approve', label: 'To approve', count: counts?.approve, show: can('transfers.approve') },
-    { value: 'dispatch', label: 'To dispatch', count: counts?.dispatch, show: can('transfers.dispatch') },
-    { value: 'receive', label: 'To receive', count: counts?.receive, show: (counts?.receive ?? 0) > 0 || can('transfers.receive') },
-    { value: 'mine', label: 'My requests', show: can('transfers.request') },
+    { value: 'dispatch', label: 'To dispatch', count: counts?.dispatch, show: step('dispatch') },
+    { value: 'receive', label: 'To receive', count: counts?.receive, show: !approver && ((counts?.receive ?? 0) > 0 || step('receive')) },
+    { value: 'mine', label: 'My requests', show: step('request') },
   ];
   const visibleTabs = tabs.filter((t) => t.show);
   const tab = (visibleTabs.find((t) => t.value === state.filters.queue)?.value ?? 'all') as Tab;
@@ -108,7 +111,7 @@ export default function TransfersPage() {
     },
   ];
 
-  const requestButton = can('transfers.request') && (
+  const requestButton = step('request') && (
     <Button onClick={() => setRequesting(true)}>
       <PackagePlus aria-hidden /> Request transfer
     </Button>
@@ -118,7 +121,11 @@ export default function TransfersPage() {
     <>
       <PageHeader
         title="Transfers"
-        description="Move stock between branches: requested, approved by an administrator, dispatched by logistics and confirmed by the receiving branch."
+        description={
+          approver
+            ? 'Review transfer requests from the help desk: approve or reject them, and follow each one until the receiving branch confirms it.'
+            : 'Move stock between branches: the help desk requests, an administrator approves, logistics dispatches and the receiving branch confirms.'
+        }
         actions={requestButton}
       />
       {visibleTabs.length > 1 && (

@@ -1,6 +1,7 @@
-import { Router } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { Prisma } from '@prisma/client';
 import {
+  canDoTransferStep,
   transferApproveSchema,
   transferAvailabilityQuerySchema,
   transferDispatchSchema,
@@ -72,6 +73,26 @@ const branchRef = (b: TransferRow['fromBranch']) => ({ id: b.id, code: b.code, n
 
 const has = (ctx: AuthContext, key: Parameters<AuthContext['permissions']['has']>[0]) => ctx.permissions.has(key);
 
+/** Request, dispatch or receive: never for approvers (see canDoTransferStep). */
+const may = (ctx: AuthContext, action: 'request' | 'dispatch' | 'receive') => canDoTransferStep(ctx.permissions, action);
+
+const APPROVER_ONLY_REVIEWS =
+  'Administrators review transfers: they approve or reject them, but the help desk requests them, logistics dispatches them and the receiving branch confirms them.';
+
+/** Route guard for the hands-on steps, with a clear message for approvers. */
+function requireTransferStep(action: 'request' | 'dispatch' | 'receive') {
+  return (req: Request, _res: Response, next: NextFunction) => {
+    const ctx = getAuth(req);
+    if (has(ctx, 'transfers.approve')) throw new AppError('FORBIDDEN', APPROVER_ONLY_REVIEWS);
+    if (!may(ctx, action)) throw forbidden();
+    next();
+  };
+}
+
+/** A receiving-branch representative: holds the receive permission, or manages the branch. Never an approver. */
+const mayReceive = (ctx: AuthContext, t: Pick<TransferRow, 'toBranch'>) =>
+  !has(ctx, 'transfers.approve') && (may(ctx, 'receive') || t.toBranch.managerUserId === ctx.profileId);
+
 /** A representative of the receiving branch: works there (or everywhere), or manages it. */
 function representsDestination(ctx: AuthContext, t: Pick<TransferRow, 'toBranchId' | 'toBranch'>) {
   return canAccessBranch(ctx, t.toBranchId) || t.toBranch.managerUserId === ctx.profileId;
@@ -80,12 +101,12 @@ function representsDestination(ctx: AuthContext, t: Pick<TransferRow, 'toBranchI
 function capabilities(ctx: AuthContext, t: TransferRow): TransferDto['can'] {
   const mine = t.requestedById === ctx.profileId;
   return {
-    edit: t.status === 'requested' && mine && has(ctx, 'transfers.request'),
+    edit: t.status === 'requested' && mine && may(ctx, 'request'),
     approve: t.status === 'requested' && has(ctx, 'transfers.approve') && !mine,
-    dispatch: t.status === 'approved' && has(ctx, 'transfers.dispatch') && canAccessBranch(ctx, t.fromBranchId),
+    dispatch: t.status === 'approved' && may(ctx, 'dispatch') && canAccessBranch(ctx, t.fromBranchId),
     receive:
       t.status === 'in_transit' &&
-      (has(ctx, 'transfers.receive') || t.toBranch.managerUserId === ctx.profileId) &&
+      mayReceive(ctx, t) &&
       representsDestination(ctx, t) &&
       t.dispatchedById !== ctx.profileId,
     cancel:
@@ -350,12 +371,13 @@ function queueWhere(ctx: AuthContext, queue: string | undefined): Prisma.StockTr
     case 'approve':
       return has(ctx, 'transfers.approve') ? { status: 'requested', requestedById: { not: ctx.profileId } } : null;
     case 'dispatch':
-      return has(ctx, 'transfers.dispatch') ? { status: 'approved', fromBranchId: mineBranches } : null;
+      return may(ctx, 'dispatch') ? { status: 'approved', fromBranchId: mineBranches } : null;
     case 'receive':
+      if (has(ctx, 'transfers.approve')) return null;
       return {
         status: 'in_transit',
         OR: [
-          ...(has(ctx, 'transfers.receive') ? [{ toBranchId: mineBranches }] : []),
+          ...(may(ctx, 'receive') ? [{ toBranchId: mineBranches }] : []),
           { toBranch: { managerUserId: ctx.profileId } },
         ],
         NOT: { dispatchedById: ctx.profileId },
@@ -445,7 +467,7 @@ transfersRouter.get('/:id/pdf', async (req, res) => {
 });
 
 /** A new request, waiting for an administrator. */
-transfersRouter.post('/', requirePermission('transfers.request'), idempotent, async (req, res) => {
+transfersRouter.post('/', requireTransferStep('request'), idempotent, async (req, res) => {
   const ctx = getAuth(req);
   const input = parse(transferRequestSchema, req.body);
   const row = await prisma.$transaction(async (tx) => {
@@ -482,7 +504,7 @@ transfersRouter.post('/', requirePermission('transfers.request'), idempotent, as
 });
 
 /** The requester changes a request nobody has decided on yet. */
-transfersRouter.put('/:id', requirePermission('transfers.request'), async (req, res) => {
+transfersRouter.put('/:id', requireTransferStep('request'), async (req, res) => {
   const ctx = getAuth(req);
   const id = parse(uuid, req.params.id);
   const input = parse(transferRequestSchema, req.body);
@@ -620,7 +642,7 @@ transfersRouter.post('/:id/reject', requirePermission('transfers.approve'), asyn
  * Logistics loads the goods. What is loaded leaves the source branch now; the reservation
  * from approval is released, so anything approved but not loaded is free again.
  */
-transfersRouter.post('/:id/dispatch', requirePermission('transfers.dispatch'), idempotent, async (req, res) => {
+transfersRouter.post('/:id/dispatch', requireTransferStep('dispatch'), idempotent, async (req, res) => {
   const ctx = getAuth(req);
   const id = parse(uuid, req.params.id);
   const input = parse(transferDispatchSchema, req.body);
@@ -735,8 +757,8 @@ transfersRouter.post('/:id/receive', idempotent, async (req, res) => {
     if (before.status !== 'in_transit') {
       throw invalidState(before.status === 'received' ? 'This transfer has already been received.' : 'This transfer hasn’t been dispatched yet.');
     }
-    const allowed = has(ctx, 'transfers.receive') || before.toBranch.managerUserId === ctx.profileId;
-    if (!allowed || !representsDestination(ctx, before)) {
+    if (has(ctx, 'transfers.approve')) throw new AppError('FORBIDDEN', APPROVER_ONLY_REVIEWS);
+    if (!mayReceive(ctx, before) || !representsDestination(ctx, before)) {
       throw new AppError('FORBIDDEN', `Only a representative of ${before.toBranch.name} can confirm this delivery.`);
     }
     if (before.dispatchedById === ctx.profileId) {

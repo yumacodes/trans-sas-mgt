@@ -389,6 +389,37 @@ describe('receiving', () => {
   });
 });
 
+describe('administrators only review', () => {
+  const admin = () => signIn(['transfers.read', 'transfers.request', 'transfers.approve', 'transfers.dispatch', 'transfers.receive', 'branches.all_access']);
+
+  it('can’t request a transfer, even holding every permission', async () => {
+    admin();
+    const res = await post('', { fromBranchId: ACCRA, toBranchId: TAMALE, reason: 'Stock', items: [{ stockItemId: ITEM, quantity: '1' }] });
+    expect(res.status).toBe(403);
+    expect(res.body.error.message).toMatch(/help desk requests them/);
+    expect(db.stockTransfer.create).not.toHaveBeenCalled();
+  });
+
+  it('can’t dispatch or receive', async () => {
+    admin();
+    db.stockTransfer.findUnique.mockResolvedValue(row({ status: 'approved' }, { approved: '8' }));
+    expect((await post(`/${TRANSFER}/dispatch`, { items: [{ lineId: LINE, quantity: '8' }] })).status).toBe(403);
+
+    db.stockTransfer.findUnique.mockResolvedValue(
+      row({ status: 'in_transit', dispatchedById: DISPATCHER }, { approved: '8', dispatched: '8' }),
+    );
+    expect((await post(`/${TRANSFER}/receive`, { items: [{ lineId: LINE, quantity: '8' }] })).status).toBe(403);
+    expect(db.stockMovement.create).not.toHaveBeenCalled();
+  });
+
+  it('is offered only approve, reject and cancel', async () => {
+    admin();
+    db.stockTransfer.findUnique.mockResolvedValue(row());
+    const res = await request(app).get(`/api/v1/transfers/${TRANSFER}`).set('Authorization', await auth());
+    expect(res.body.data.can).toEqual({ edit: false, approve: true, dispatch: false, receive: false, cancel: true });
+  });
+});
+
 describe('cancelling', () => {
   it('frees the reservation of an approved transfer', async () => {
     signIn(['transfers.approve', 'branches.all_access']);

@@ -48,6 +48,16 @@ export const TRANSFER_QUEUE_LABELS: Record<TransferQueue, string> = {
 
 export const TRANSFER_MAX_LINES = 100;
 
+/**
+ * Separation of duties: whoever approves transfers (administrators) only reviews them. They
+ * see every transfer and approve or reject, but never request, dispatch or receive, even
+ * though the Administrator role holds every permission.
+ */
+export type TransferAction = 'request' | 'dispatch' | 'receive';
+export function canDoTransferStep(permissions: { has(key: string): boolean }, action: TransferAction) {
+  return permissions.has(`transfers.${action}`) && !permissions.has('transfers.approve');
+}
+
 /** A quantity greater than zero, up to three decimals. */
 const positiveQuantity = z
   .union([z.string(), z.number()])

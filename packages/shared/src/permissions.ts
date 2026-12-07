@@ -56,8 +56,11 @@ export const PERMISSION_DEFINITIONS = {
   },
 
   'transfers.read': { group: 'transfers', description: 'View stock transfers of their branches' },
-  'transfers.request': { group: 'transfers', description: 'Request stock to be transferred between branches' },
-  'transfers.approve': { group: 'transfers', description: 'Approve or reject transfer requests' },
+  'transfers.request': { group: 'transfers', description: 'Request stock to be transferred between branches (help desk)' },
+  'transfers.approve': {
+    group: 'transfers',
+    description: 'Approve or reject transfer requests. Approvers only review: they never request, dispatch or receive',
+  },
   'transfers.dispatch': { group: 'transfers', description: 'Dispatch approved transfers from their branch (logistics)' },
   'transfers.receive': { group: 'transfers', description: 'Confirm what arrived on a transfer to their branch' },
 
@@ -194,7 +197,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
       'dashboard.view', 'branches.read', 'clients.read', 'registrations.read',
       'stock_items.read', 'inventory.read', 'purchases.read', 'proformas.read', 'tenders.read',
       'sales.read', 'waybills.read', 'acceptance.read', 'payments.read', 'expenses.read',
-      'expenses.approve', 'reports.view', 'transfers.read', 'transfers.request', 'transfers.receive',
+      'expenses.approve', 'reports.view', 'transfers.read', 'transfers.receive',
     ],
   },
   administrative_assistant: {
@@ -211,7 +214,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
     permissions: [
       'clients.read', 'clients.create', 'clients.update', 'stock_items.read', 'inventory.read',
       'proformas.read', 'proformas.manage', 'sales.read', 'sales.manage', 'waybills.read',
-      'transfers.read', 'transfers.request',
+      'transfers.read',
     ],
   },
   front_desk_personnel: {
@@ -258,7 +261,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
       'dashboard.view', 'branches.read', 'clients.read', 'stock_items.read', 'inventory.read',
       'inventory.adjust', 'purchases.read', 'purchases.receive', 'sales.read',
       'waybills.read', 'waybills.manage', 'acceptance.read',
-      'transfers.read', 'transfers.request', 'transfers.dispatch', 'transfers.receive',
+      'transfers.read', 'transfers.dispatch', 'transfers.receive',
     ],
   },
 };
