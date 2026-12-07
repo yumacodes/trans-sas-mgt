@@ -41,6 +41,7 @@ import { usersRouter } from './modules/users';
 import { websiteEnquiriesRouter, websiteRouter } from './modules/website';
 import { socialRouter } from './modules/social';
 import { leaveRouter } from './modules/leave';
+import { transfersRouter } from './modules/transfers';
 import { whatsappWebhookRouter } from './modules/whatsapp-webhook';
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
@@ -150,6 +151,7 @@ export function createApp() {
   api.use('/stock-categories', stockCategoriesRouter);
   api.use('/stock-items', stockItemsRouter);
   api.use('/stock-balances', stockBalancesRouter);
+  api.use('/transfers', transfersRouter);
   api.use('/audit-logs', auditLogsRouter);
 
   app.use('/api/v1', api);

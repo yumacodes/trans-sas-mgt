@@ -118,8 +118,8 @@ export function StockTransferDialog({ open, onOpenChange, target }: Props) {
       onOpenChange={onOpenChange}
       isDirty={isDirty}
       size="lg"
-      title="Transfer stock"
-      description="Move stock from one branch to another. The source loses exactly what the destination gains, so total stock is unchanged."
+      title="Direct transfer"
+      description="Move stock between branches at once, without the request and approval steps. For routine moves, use Stock Management → Transfers so the request is approved, dispatched and received."
     >
       <form onSubmit={onSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
         <DialogBody className="space-y-5">

@@ -40,6 +40,7 @@ const AccountPage = lazy(() => import('@/pages/account/AccountPage'));
 const ReportPage = lazy(() => import('@/pages/reports/ReportPage'));
 const SocialPage = lazy(() => import('@/pages/social/SocialPage'));
 const LeavePage = lazy(() => import('@/pages/leave/LeavePage'));
+const TransfersPage = lazy(() => import('@/pages/transfers/TransfersPage'));
 
 const h = (title: string, section?: string): RouteHandle => ({ title, section });
 
@@ -154,6 +155,15 @@ export const routes: RouteObject[] = [
         children: [
           { index: true, element: <StockBalancesPage />, handle: h('Stock', 'Stock Management') },
         ],
+      },
+      {
+        path: 'transfers',
+        element: (
+          <RequirePermission
+            anyOf={['transfers.read', 'transfers.request', 'transfers.approve', 'transfers.dispatch', 'transfers.receive']}
+          />
+        ),
+        children: [{ index: true, element: <TransfersPage />, handle: h('Transfers', 'Stock Management') }],
       },
       {
         path: 'admin',

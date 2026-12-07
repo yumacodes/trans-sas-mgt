@@ -21,6 +21,8 @@ import {
   type MessageStatus,
   type ProformaStatus,
   type RegistrationStatus,
+  TRANSFER_STATUS_LABELS,
+  type TransferStatus,
 } from '@tsm/shared';
 import { Badge, type BadgeProps } from '@/components/ui/badge';
 
@@ -223,6 +225,23 @@ export function LeaveStatusBadge({ status }: { status: LeaveStatus }) {
   return (
     <Badge tone={LEAVE_TONES[status]} dot>
       {LEAVE_STATUS_LABELS[status]}
+    </Badge>
+  );
+}
+
+const TRANSFER_TONES: Record<TransferStatus, BadgeProps['tone']> = {
+  requested: 'warning',
+  approved: 'info',
+  in_transit: 'info',
+  received: 'success',
+  rejected: 'danger',
+  cancelled: 'neutral',
+};
+
+export function TransferStatusBadge({ status, short }: { status: TransferStatus; short?: boolean }) {
+  return (
+    <Badge tone={short && status === 'received' ? 'warning' : TRANSFER_TONES[status]} dot>
+      {short && status === 'received' ? 'Received short' : TRANSFER_STATUS_LABELS[status]}
     </Badge>
   );
 }

@@ -1,6 +1,7 @@
 import type { LucideIcon } from 'lucide-react';
 import {
   ArrowDownToLine,
+  ArrowLeftRight,
   ArrowUpFromLine,
   CalendarDays,
   Banknote,
@@ -55,6 +56,8 @@ export interface NavItem {
   showsResetRequests?: boolean;
   /** Shows the number of website requests still in draft beside the label. */
   showsWebsiteRequests?: boolean;
+  /** Shows how many transfers wait on the user (to approve, dispatch or receive). */
+  showsTransferQueue?: boolean;
   children?: NavItem[];
 }
 
@@ -104,6 +107,11 @@ const ITEMS: NavItem[] = [
   { id: 'tender-in', to: '/expenses/tender-in', group: 'Expenses', label: 'Tender-In', icon: ArrowDownToLine, anyOf: ['expenses.read'] },
   { id: 'tender-out', to: '/expenses/tender-out', group: 'Expenses', label: 'Tender-Out', icon: ArrowUpFromLine, anyOf: ['expenses.read'] },
   { id: 'stock', group: 'Stock Management', label: 'Stock', icon: Boxes, to: '/stock', anyOf: ['inventory.read'] },
+  {
+    id: 'transfers', to: '/transfers', group: 'Stock Management', label: 'Transfers', icon: ArrowLeftRight,
+    anyOf: ['transfers.read', 'transfers.request', 'transfers.approve', 'transfers.dispatch', 'transfers.receive'],
+    showsTransferQueue: true,
+  },
   { id: 'purchase', to: '/purchases', group: 'Stock Management', label: 'Purchase', icon: ShoppingBag, anyOf: ['purchases.read'] },
   { id: 'suppliers', to: '/suppliers', group: 'Stock Management', label: 'Suppliers', icon: Factory, anyOf: ['purchases.read'] },
   {

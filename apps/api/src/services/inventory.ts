@@ -216,7 +216,7 @@ function operationReference(prefix: 'ADJ' | 'TRF', at = new Date()) {
 }
 
 /** Current weighted average cost per item, from costed inbound movements. */
-async function currentUnitCosts(tx: Tx, items: { id: string; purchaseCost: Prisma.Decimal | null }[]) {
+export async function currentUnitCosts(tx: Tx, items: { id: string; purchaseCost: Prisma.Decimal | null }[]) {
   const result = new Map<string, Prisma.Decimal | null>(items.map((i) => [i.id, i.purchaseCost]));
   if (items.length === 0) return result;
   const rows = await tx.$queryRaw<{ itemId: string; cost: Prisma.Decimal | null }[]>`

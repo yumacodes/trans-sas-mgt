@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/auth/AuthProvider';
 import { warmRoute } from '@/lib/prefetch';
 import { BRAND } from '@/lib/brand';
-import { useResetRequests, useWebsiteRequestCount } from '@/lib/queries';
+import { useResetRequests, useTransferQueueCounts, useWebsiteRequestCount } from '@/lib/queries';
 import { cn, safeStorage } from '@/lib/utils';
 import { filterNav, NAV, NAV_GROUPS, type NavGroup, type NavItem } from './nav';
 
@@ -192,8 +192,20 @@ function NavEntry({ item, depth, expanded, onToggle, pathname, rail, onExpandRai
   const Icon = item.icon;
   const resetCount = useResetRequests().data?.length ?? 0;
   const websiteCount = useWebsiteRequestCount().data ?? 0;
-  const pending = item.showsResetRequests ? resetCount : item.showsWebsiteRequests ? websiteCount : 0;
-  const pendingLabel = item.showsWebsiteRequests ? 'website requests waiting' : 'password reset requests';
+  const transferQueue = useTransferQueueCounts().data;
+  const transferCount = transferQueue ? transferQueue.approve + transferQueue.dispatch + transferQueue.receive : 0;
+  const pending = item.showsResetRequests
+    ? resetCount
+    : item.showsWebsiteRequests
+      ? websiteCount
+      : item.showsTransferQueue
+        ? transferCount
+        : 0;
+  const pendingLabel = item.showsWebsiteRequests
+    ? 'website requests waiting'
+    : item.showsTransferQueue
+      ? 'transfers waiting on you'
+      : 'password reset requests';
   const parentPending = item.children?.some((c) => c.showsResetRequests) ? resetCount : 0;
   const indent = depth === 0 ? 'pl-3' : depth === 1 ? 'pl-10' : 'pl-14';
   const base = cn(

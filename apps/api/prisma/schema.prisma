@@ -72,6 +72,11 @@ model UserProfile {
   socialAccountFigures  SocialAccountSnapshot[]
   leaveRequests         LeaveRequest[]          @relation("LeaveRequestedBy")
   decidedLeaveRequests  LeaveRequest[]          @relation("LeaveDecidedBy")
+  transfersRequested    StockTransfer[]         @relation("TransferRequestedBy")
+  transfersDecided      StockTransfer[]         @relation("TransferDecidedBy")
+  transfersDispatched   StockTransfer[]         @relation("TransferDispatchedBy")
+  transfersReceived     StockTransfer[]         @relation("TransferReceivedBy")
+  transfersCancelled    StockTransfer[]         @relation("TransferCancelledBy")
   socialPostFigures     SocialPostSnapshot[]
 
   @@index([isActive])
@@ -257,6 +262,8 @@ model Branch {
   payments          Payment[]
   purchases         Purchase[]
   goodsReceipts     GoodsReceipt[]
+  transfersOut      StockTransfer[]        @relation("TransferFrom")
+  transfersIn       StockTransfer[]        @relation("TransferTo")
 
   @@index([managerUserId])
   @@map("branches")
@@ -442,9 +449,9 @@ model StockItem {
   createdAt       DateTime      @default(now()) @db.Timestamptz(6)
   updatedAt       DateTime      @updatedAt @db.Timestamptz(6)
 
-  category      StockCategory?   @relation(fields: [categoryId], references: [id], onDelete: Restrict)
-  createdBy     UserProfile      @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  approvedBy    UserProfile?     @relation("StockItemApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
+  category      StockCategory?      @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  createdBy     UserProfile         @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy    UserProfile?        @relation("StockItemApprovedBy", fields: [approvedById], references: [id], onDelete: SetNull)
   balances      StockBalance[]
   movements     StockMovement[]
   images        StockItemImage[]
@@ -453,6 +460,7 @@ model StockItem {
   saleItems     SaleItem[]
   purchaseItems PurchaseItem[]
   waybillItems  WaybillItem[]
+  transferItems StockTransferItem[]
 
   @@index([categoryId])
   @@index([isActive])
@@ -1409,4 +1417,90 @@ model LeaveRequest {
   @@index([userId, startDate])
   @@index([status, startDate])
   @@map("leave_requests")
+}
+
+// ───────────────────────────── Stock transfers ─────────────────────────────
+
+enum TransferStatus {
+  requested
+  approved
+  in_transit
+  received
+  rejected
+  cancelled
+}
+
+enum TransferPriority {
+  normal
+  urgent
+}
+
+/// A transfer order between two branches: requested → approved (stock reserved at the
+/// source) → in transit (transfer_out at the source) → received (transfer_in at the
+/// destination for what arrived). Each hand-off records who did it and when.
+model StockTransfer {
+  id              String           @id @default(uuid()) @db.Uuid
+  number          String           @unique
+  fromBranchId    String           @db.Uuid
+  toBranchId      String           @db.Uuid
+  status          TransferStatus   @default(requested)
+  priority        TransferPriority @default(normal)
+  neededBy        DateTime?        @db.Date
+  reason          String
+  requestedById   String           @db.Uuid
+  decidedById     String?          @db.Uuid
+  decidedAt       DateTime?        @db.Timestamptz(6)
+  decisionNote    String?
+  dispatchedById  String?          @db.Uuid
+  dispatchedAt    DateTime?        @db.Timestamptz(6)
+  carrier         String?
+  vehicleNumber   String?
+  driverName      String?
+  driverPhone     String?
+  expectedArrival DateTime?        @db.Date
+  dispatchNote    String?
+  receivedById    String?          @db.Uuid
+  receivedAt      DateTime?        @db.Timestamptz(6)
+  receiptNote     String?
+  hasDiscrepancy  Boolean          @default(false)
+  cancelledById   String?          @db.Uuid
+  cancelledAt     DateTime?        @db.Timestamptz(6)
+  cancelReason    String?
+  createdAt       DateTime         @default(now()) @db.Timestamptz(6)
+  updatedAt       DateTime         @updatedAt @db.Timestamptz(6)
+
+  fromBranch   Branch              @relation("TransferFrom", fields: [fromBranchId], references: [id], onDelete: Restrict)
+  toBranch     Branch              @relation("TransferTo", fields: [toBranchId], references: [id], onDelete: Restrict)
+  requestedBy  UserProfile         @relation("TransferRequestedBy", fields: [requestedById], references: [id], onDelete: Restrict)
+  decidedBy    UserProfile?        @relation("TransferDecidedBy", fields: [decidedById], references: [id], onDelete: SetNull)
+  dispatchedBy UserProfile?        @relation("TransferDispatchedBy", fields: [dispatchedById], references: [id], onDelete: SetNull)
+  receivedBy   UserProfile?        @relation("TransferReceivedBy", fields: [receivedById], references: [id], onDelete: SetNull)
+  cancelledBy  UserProfile?        @relation("TransferCancelledBy", fields: [cancelledById], references: [id], onDelete: SetNull)
+  items        StockTransferItem[]
+
+  @@index([fromBranchId, status])
+  @@index([toBranchId, status])
+  @@index([status, createdAt])
+  @@index([requestedById])
+  @@map("stock_transfers")
+}
+
+model StockTransferItem {
+  id                 String   @id @default(uuid()) @db.Uuid
+  transferId         String   @db.Uuid
+  position           Int
+  stockItemId        String   @db.Uuid
+  name               String
+  unit               String
+  requestedQuantity  Decimal  @db.Decimal(18, 3)
+  approvedQuantity   Decimal? @db.Decimal(18, 3)
+  dispatchedQuantity Decimal? @db.Decimal(18, 3)
+  receivedQuantity   Decimal? @db.Decimal(18, 3)
+
+  transfer  StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  stockItem StockItem     @relation(fields: [stockItemId], references: [id], onDelete: Restrict)
+
+  @@index([transferId, position])
+  @@index([stockItemId])
+  @@map("stock_transfer_items")
 }

@@ -4,6 +4,7 @@ import type {
   PasswordResetRequestDto,
   RoleDto,
   StockCategoryDto,
+  TransferQueueCountsDto,
   UserOptionDto,
 } from '@tsm/shared';
 import { useAuth } from '@/auth/AuthProvider';
@@ -63,7 +64,18 @@ export function useUserOptions() {
   });
 }
 
-/** Open password-reset requests; only fetched for people who can manage users. */
+/** Transfers waiting on the signed-in user: to approve, dispatch or receive. */
+export function useTransferQueueCounts() {
+  const { canAny } = useAuth();
+  return useQuery({
+    queryKey: [...qk.transfers, 'queue-counts'],
+    queryFn: ({ signal }) => api.get<TransferQueueCountsDto>('/transfers/queue-counts', undefined, signal),
+    enabled: canAny('transfers.approve', 'transfers.dispatch', 'transfers.receive'),
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+  });
+}
+
 /** Website requests still waiting for staff (draft proformas sent from the public site). */
 export function useWebsiteRequestCount() {
   const { can } = useAuth();

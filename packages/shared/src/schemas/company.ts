@@ -13,6 +13,7 @@ export const DOCUMENT_TYPES = [
   'purchase',
   'expense',
   'supplier',
+  'transfer',
 ] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 
@@ -28,6 +29,7 @@ export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   purchase: 'Purchase',
   expense: 'Expense',
   supplier: 'Supplier code',
+  transfer: 'Stock transfer',
 };
 
 export const DEFAULT_DOCUMENT_PREFIXES: Record<DocumentType, string> = {
@@ -42,6 +44,7 @@ export const DEFAULT_DOCUMENT_PREFIXES: Record<DocumentType, string> = {
   purchase: 'PO',
   expense: 'EX',
   supplier: 'SUP',
+  transfer: 'TRN',
 };
 
 const prefix = z

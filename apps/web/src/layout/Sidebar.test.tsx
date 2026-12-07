@@ -12,6 +12,7 @@ vi.mock('@/auth/AuthProvider', () => ({ useAuth: () => auth }));
 vi.mock('@/lib/queries', () => ({
   useResetRequests: () => ({ data: [{ id: 'r1' }, { id: 'r2' }] }),
   useWebsiteRequestCount: () => ({ data: 0 }),
+  useTransferQueueCounts: () => ({ data: undefined }),
 }));
 const { Sidebar } = await import('./Sidebar');
 

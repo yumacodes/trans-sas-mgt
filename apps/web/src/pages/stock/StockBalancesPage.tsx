@@ -135,7 +135,7 @@ export default function StockBalancesPage() {
                   variant="secondary"
                   onClick={() => setTransfer({ open: true, target: null })}
                 >
-                  <ArrowLeftRight aria-hidden /> Transfer
+                  <ArrowLeftRight aria-hidden /> Direct transfer
                 </Button>
               )}
               {canAdjust && (

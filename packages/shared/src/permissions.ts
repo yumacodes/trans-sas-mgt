@@ -11,6 +11,7 @@ export const PERMISSION_GROUPS = {
   clients: { label: 'Clients' },
   registrations: { label: 'Registered Clients' },
   stock: { label: 'Stock & Inventory' },
+  transfers: { label: 'Stock Transfers' },
   purchases: { label: 'Purchases' },
   sales: { label: 'Sales & Documents' },
   finance: { label: 'Finance' },
@@ -49,7 +50,16 @@ export const PERMISSION_DEFINITIONS = {
   'stock_items.approve': { group: 'stock', description: 'Approve or reject new stock items' },
   'inventory.read': { group: 'stock', description: 'View stock balances and movements' },
   'inventory.adjust': { group: 'stock', description: 'Record stock adjustments' },
-  'inventory.transfer': { group: 'stock', description: 'Transfer stock between branches' },
+  'inventory.transfer': {
+    group: 'stock',
+    description: 'Move stock between branches directly, without the transfer approval workflow',
+  },
+
+  'transfers.read': { group: 'transfers', description: 'View stock transfers of their branches' },
+  'transfers.request': { group: 'transfers', description: 'Request stock to be transferred between branches' },
+  'transfers.approve': { group: 'transfers', description: 'Approve or reject transfer requests' },
+  'transfers.dispatch': { group: 'transfers', description: 'Dispatch approved transfers from their branch (logistics)' },
+  'transfers.receive': { group: 'transfers', description: 'Confirm what arrived on a transfer to their branch' },
 
   'purchases.read': { group: 'purchases', description: 'View purchases and suppliers' },
   'purchases.manage': { group: 'purchases', description: 'Create and edit purchases and suppliers' },
@@ -151,6 +161,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
       'stock_items.view_cost',
       'inventory.read',
       'purchases.read',
+      'transfers.read',
       'proformas.read',
       'tenders.read',
       'sales.read',
@@ -173,7 +184,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
       'registrations.read', 'stock_items.read', 'stock_items.view_cost', 'inventory.read',
       'purchases.read', 'proformas.read', 'tenders.read', 'sales.read', 'waybills.read',
       'acceptance.read', 'payments.read', 'expenses.read', 'reports.view', 'reports.financial',
-      'audit.read',
+      'audit.read', 'transfers.read',
     ],
   },
   general_manager: {
@@ -183,7 +194,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
       'dashboard.view', 'branches.read', 'clients.read', 'registrations.read',
       'stock_items.read', 'inventory.read', 'purchases.read', 'proformas.read', 'tenders.read',
       'sales.read', 'waybills.read', 'acceptance.read', 'payments.read', 'expenses.read',
-      'expenses.approve', 'reports.view',
+      'expenses.approve', 'reports.view', 'transfers.read', 'transfers.request', 'transfers.receive',
     ],
   },
   administrative_assistant: {
@@ -200,12 +211,16 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
     permissions: [
       'clients.read', 'clients.create', 'clients.update', 'stock_items.read', 'inventory.read',
       'proformas.read', 'proformas.manage', 'sales.read', 'sales.manage', 'waybills.read',
+      'transfers.read', 'transfers.request',
     ],
   },
   front_desk_personnel: {
     name: 'Front Desk Personnel',
     description: 'Client intake and registration lookup in assigned branches.',
-    permissions: ['clients.read', 'clients.create', 'registrations.read'],
+    permissions: [
+      'clients.read', 'clients.create', 'registrations.read',
+      'transfers.read', 'transfers.request', 'transfers.receive',
+    ],
   },
   support: {
     name: 'Support',
@@ -226,6 +241,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
       'acceptance.read',
       'acceptance.manage',
       'branches.read',
+      'transfers.read',
+      'transfers.request',
+      'transfers.receive',
     ],
   },
   social_media: {
@@ -238,8 +256,9 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
     description: 'Deliveries, waybills, stock movements and goods receiving in assigned branches.',
     permissions: [
       'dashboard.view', 'branches.read', 'clients.read', 'stock_items.read', 'inventory.read',
-      'inventory.adjust', 'inventory.transfer', 'purchases.read', 'purchases.receive', 'sales.read',
+      'inventory.adjust', 'purchases.read', 'purchases.receive', 'sales.read',
       'waybills.read', 'waybills.manage', 'acceptance.read',
+      'transfers.read', 'transfers.request', 'transfers.dispatch', 'transfers.receive',
     ],
   },
 };
