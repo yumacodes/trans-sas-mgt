@@ -1,5 +1,5 @@
 import { Link, useLocation, useMatches } from 'react-router';
-import { ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search, UserCog } from 'lucide-react';
+import { BookOpen, ChevronRight, CircleHelp, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search, UserCog } from 'lucide-react';
 import { useAuth } from '@/auth/AuthProvider';
 import { useSignOutConfirm } from '@/auth/useSignOutConfirm';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -115,6 +115,17 @@ export function Topbar({
       )}
       {user && <CommandPalette />}
 
+      {user && pathname !== '/manual' && (
+        <Link
+          to={`/manual?from=${encodeURIComponent(pathname)}`}
+          className="flex size-10 items-center justify-center rounded-full text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink"
+          aria-label="Help for this page"
+          title="Help for this page"
+        >
+          <CircleHelp className="size-5" aria-hidden />
+        </Link>
+      )}
+
       {user && <NotificationBell />}
 
       {user && (
@@ -147,6 +158,11 @@ export function Topbar({
             <DropdownMenuItem asChild>
               <Link to="/account">
                 <UserCog aria-hidden /> Account settings
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem asChild>
+              <Link to="/manual">
+                <BookOpen aria-hidden /> User manual
               </Link>
             </DropdownMenuItem>
             <DropdownMenuSeparator />

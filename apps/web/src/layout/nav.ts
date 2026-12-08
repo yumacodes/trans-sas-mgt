@@ -6,6 +6,7 @@ import {
   CalendarDays,
   Banknote,
   BarChart3,
+  BookOpen,
   Boxes,
   Building2,
   ClipboardCheck,
@@ -38,6 +39,7 @@ export const NAV_GROUPS = [
   'Reports',
   'Staff',
   'Administration',
+  'Help',
 ] as const;
 export type NavGroup = (typeof NAV_GROUPS)[number];
 
@@ -160,6 +162,7 @@ const ITEMS: NavItem[] = [
       { id: 'audit', label: 'Audit Log', icon: ClipboardCheck, to: '/admin/audit-log', anyOf: ['audit.read'] },
     ],
   },
+  { id: 'manual', to: '/manual', group: 'Help', label: 'User Manual', icon: BookOpen },
 ];
 
 

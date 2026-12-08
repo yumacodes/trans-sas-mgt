@@ -77,9 +77,9 @@ describe('navigation visibility', () => {
   });
 
   it('drops groups with no visible children', () => {
-    // Leave is open to every signed-in member of staff.
-    expect(labels(['purchases.read'])).toEqual(['Purchase', 'Suppliers', 'Leave']);
-    expect(labels([])).toEqual(['Leave']);
+    // Leave and the User Manual are open to every signed-in member of staff.
+    expect(labels(['purchases.read'])).toEqual(['Purchase', 'Suppliers', 'Leave', 'User Manual']);
+    expect(labels([])).toEqual(['Leave', 'User Manual']);
   });
 
   it('renders permitted modules as links and hides the rest', () => {
