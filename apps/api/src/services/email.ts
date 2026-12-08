@@ -1,9 +1,11 @@
-import { createTransport, type Transporter } from 'nodemailer';
+import { randomUUID } from 'node:crypto';
+import { createTransport, type SendMailOptions, type Transporter } from 'nodemailer';
 import type { EmailConfigDto } from '@tsm/shared';
 import { env } from '../config/env';
 import { AppError } from '../lib/errors';
 import { logger } from '../lib/logger';
 import { LOGO_CID, LOGO_PNG, emailBrand, renderEmailHtml } from './email-template';
+import { saveSentCopy } from './sent-copy';
 
 /**
  * Outbound email over SMTP.
@@ -89,7 +91,7 @@ export function setEmailTransportForTests(fake: Transporter | undefined) {
  */
 export async function sendEmail(message: EmailMessage): Promise<void> {
   if (!emailConfigured()) throw new AppError('SERVICE_UNAVAILABLE', EMAIL_NOT_CONFIGURED);
-  const { MAIL_REPLY_TO } = env();
+  const { MAIL_REPLY_TO, MAIL_FROM_EMAIL } = env();
   const files = message.attachments ?? [];
   const html = renderEmailHtml({
     subject: message.subject,
@@ -97,24 +99,29 @@ export async function sendEmail(message: EmailMessage): Promise<void> {
     attachments: files.map((f) => ({ filename: f.filename, size: f.content.length })),
     brand: await emailBrand(),
   });
+  const mail: SendMailOptions = {
+    from: fromHeader(),
+    to: message.toName ? { name: message.toName, address: message.to } : message.to,
+    ...(MAIL_REPLY_TO ? { replyTo: MAIL_REPLY_TO } : {}),
+    subject: message.subject,
+    text: message.text,
+    html,
+    // Fixed here so the copy saved in the Sent folder is the same message the customer got.
+    messageId: `<${randomUUID()}@${MAIL_FROM_EMAIL!.split('@')[1]}>`,
+    date: new Date(),
+    attachments: [
+      ...files,
+      // The header logo, shown inline rather than listed as a file.
+      { filename: 'logo.png', content: LOGO_PNG, contentType: 'image/png', cid: LOGO_CID, contentDisposition: 'inline' as const },
+    ],
+  };
   try {
-    await getTransport().sendMail({
-      from: fromHeader(),
-      to: message.toName ? { name: message.toName, address: message.to } : message.to,
-      ...(MAIL_REPLY_TO ? { replyTo: MAIL_REPLY_TO } : {}),
-      subject: message.subject,
-      text: message.text,
-      html,
-      attachments: [
-        ...files,
-        // The header logo, shown inline rather than listed as a file.
-        { filename: 'logo.png', content: LOGO_PNG, contentType: 'image/png', cid: LOGO_CID, contentDisposition: 'inline' as const },
-      ],
-    });
+    await getTransport().sendMail(mail);
   } catch (err) {
     logger.warn({ err, domain: message.to.split('@')[1] }, 'email delivery failed');
     throw new AppError('SERVICE_UNAVAILABLE', describeSendFailure(err));
   }
+  await saveSentCopy(mail);
 }
 
 /** Check the SMTP settings without sending anything. */
@@ -132,6 +139,9 @@ export async function verifyEmailTransport(): Promise<void> {
 export function describeSendFailure(err: unknown): string {
   const code = (err as { code?: string; responseCode?: number } | null)?.code;
   const responseCode = (err as { responseCode?: number } | null)?.responseCode;
+  if (isCertificateFailure(err)) {
+    return "The mail server's security certificate is invalid or has expired, so nothing was sent. The mail provider must renew it; try again once they have.";
+  }
   if (code === 'EAUTH') {
     return 'The mail server rejected the sign-in details. Check the SMTP user name and password.';
   }
@@ -145,4 +155,20 @@ export function describeSendFailure(err: unknown): string {
     return 'The mail server refused the message. It may have been treated as spam or the sending address may not be allowed.';
   }
   return 'The mail server could not deliver this message. Try again shortly.';
+}
+
+const CERTIFICATE_CODES = new Set([
+  'CERT_HAS_EXPIRED',
+  'CERT_NOT_YET_VALID',
+  'DEPTH_ZERO_SELF_SIGNED_CERT',
+  'SELF_SIGNED_CERT_IN_CHAIN',
+  'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+  'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+  'ERR_TLS_CERT_ALTNAME_INVALID',
+]);
+
+/** Nodemailer reports a refused TLS certificate as ESOCKET; the cause is only in the code or message. */
+function isCertificateFailure(err: unknown): boolean {
+  const { code, message } = (err ?? {}) as { code?: string; message?: string };
+  return CERTIFICATE_CODES.has(code ?? '') || /certificate|self[- ]signed/i.test(message ?? '');
 }

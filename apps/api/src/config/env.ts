@@ -60,6 +60,11 @@ const envSchema = z
     MAIL_FROM_EMAIL: optionalEmailEnv,
     MAIL_FROM_NAME: optionalEnv,
     MAIL_REPLY_TO: optionalEmailEnv,
+    /**
+     * Save a copy of each sent email in the sending mailbox's Sent folder over IMAP
+     * (MARINA_IMAP_HOST, signed in as SMTP_USER). Defaults to on for Marina's SMTP server.
+     */
+    MAIL_SAVE_SENT: z.enum(['true', 'false']).optional(),
 
     /**
      * Social media figures. Both optional: without a key the platform's accounts stay on
