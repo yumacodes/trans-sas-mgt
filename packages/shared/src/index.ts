@@ -27,3 +27,4 @@ export * from './schemas/whatsapp';
 export * from './schemas/transfer';
 export * from './schemas/ledger';
 export * from './schemas/books';
+export * from './schemas/payroll';

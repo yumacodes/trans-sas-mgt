@@ -61,6 +61,9 @@ const PartyStatementPage = lazy(() => import('@/pages/ledger/AgeingPages').then(
 const BankPage = lazy(() => import('@/pages/ledger/BankPage'));
 const FixedAssetsPage = lazy(() => import('@/pages/ledger/AssetsPages').then((m) => ({ default: m.FixedAssetsPage })));
 const DepreciationPage = lazy(() => import('@/pages/ledger/AssetsPages').then((m) => ({ default: m.DepreciationPage })));
+const PayrollPage = lazy(() => import('@/pages/ledger/PayrollPages').then((m) => ({ default: m.PayrollPage })));
+const PayrollRunPage = lazy(() => import('@/pages/ledger/PayrollPages').then((m) => ({ default: m.PayrollRunPage })));
+const EmployeesPage = lazy(() => import('@/pages/ledger/EmployeesPages').then((m) => ({ default: m.EmployeesPage })));
 const ManualPage = lazy(() => import('@/pages/manual/ManualPage'));
 
 const h = (title: string, section?: string): RouteHandle => ({ title, section });
@@ -220,6 +223,9 @@ export const routes: RouteObject[] = [
           { path: 'bank', element: <BankPage />, handle: h('Bank Reconciliation', 'Accounting') },
           { path: 'assets', element: <FixedAssetsPage />, handle: h('Fixed Assets', 'Accounting') },
           { path: 'depreciation', element: <DepreciationPage />, handle: h('Month-end run', 'Accounting') },
+          { path: 'payroll', element: <PayrollPage />, handle: h('Payroll', 'Accounting') },
+          { path: 'payroll/:id', element: <PayrollRunPage />, handle: h('Payroll run', 'Accounting') },
+          { path: 'employees', element: <EmployeesPage />, handle: h('Employees', 'Accounting') },
           { path: 'accounts', element: <ChartOfAccountsPage />, handle: h('Chart of Accounts', 'Accounting') },
           { path: 'journals', element: <JournalsPage />, handle: h('Journals', 'Accounting') },
           { path: 'general-ledger', element: <GeneralLedgerPage />, handle: h('General Ledger', 'Accounting') },

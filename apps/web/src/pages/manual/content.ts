@@ -757,6 +757,79 @@ export const MANUAL: ManualSection[] = [
     ],
   },
   {
+    id: 'payroll',
+    group: 'Accounting',
+    title: 'Payroll',
+    icon: BookOpenCheck,
+    to: '/accounting/payroll',
+    anyOf: ['ledger.use'],
+    who: 'The Account Officer only. Nobody else sees salaries, administrators included.',
+    summary:
+      'Employees, their pay and allowances, a monthly run that works out PAYE and SSNIT for each person and posts the salaries journal by branch, payslips, the GRA and SSNIT files, and staff loans repaid from pay.',
+    guides: [
+      {
+        title: 'Add an employee',
+        steps: [
+          'Open Accounting › Employees and press "Add an employee".',
+          'Enter their name, branch, start date, basic salary and any regular allowances, ticking whether each allowance is taxed.',
+          'Add their Ghana Card number (also their TIN), SSNIT number and Tier 2 trustee, and how they are paid: bank, mobile money or cash.',
+          'Tick "Junior staff" if their overtime is taxed at 5% and 10%, "Exempt from SSNIT" if they are, and untick "Resident" for a non-resident.',
+          'When someone leaves, fill in their last day. They drop off the payroll after that month.',
+        ],
+        tip: 'Every change to pay, bank details or tax numbers is in the Audit Log with the old and new value.',
+      },
+      {
+        title: 'Run the month’s payroll',
+        steps: [
+          'Open Accounting › Payroll. Check the pay date and working days, and press "Start".',
+          'Press "Edit" on anyone with overtime, a bonus, arrears, unpaid leave or a one-off deduction. The panel shows exactly how their PAYE and SSNIT are worked out.',
+          'Clear anything under "Check before approving": missing numbers, pay that changed more than 20%, and net pay below zero (which stops approval).',
+          'If someone joined, left or had a pay change after you started, press "Update from employee records". What you entered for the month is kept.',
+          'Press "Approve". The figures lock and the salaries journal is posted, split by branch.',
+        ],
+        tip: 'A run can be reopened until a payment is recorded against it. Reopening reverses its journal.',
+      },
+      {
+        title: 'Pay salaries, PAYE, SSNIT and Tier 2',
+        steps: [
+          'On the approved run, "Amounts owed" lists net salaries, PAYE (due the 15th of next month), SSNIT Tier 1 and Tier 2 (due the 14th), with what is still to pay.',
+          'Press "Record payment", choose the bank or cash account and enter the reference. Net salaries can be paid in one go or one payment per bank.',
+          'When everything is paid the run shows as Paid. Accounting home warns about anything due within a week or overdue.',
+        ],
+      },
+      {
+        title: 'Payslips and returns',
+        steps: [
+          'Press the download button beside a person for their payslip, or "Email payslips" to send everyone theirs from the company address.',
+          'Under "Reports and returns": the payroll register (Print, PDF, Excel), the PAYE return for GRA, the SSNIT contribution report, the Tier 2 schedule by trustee and the bank payment list.',
+          'At year end, Payroll › Year-end PAYE gives each employee’s twelve months for GRA’s annual reconciliation, checked against the PAYE posted to the books.',
+        ],
+      },
+      {
+        title: 'Give a loan or salary advance',
+        steps: [
+          'Press "Loan or advance" on Employees or on the employee.',
+          'Enter the amount, the monthly repayment, the first month repaid and the account it was paid from. It is posted to Staff loans & advances.',
+          'Each run deducts the repayment until the balance is cleared. To skip a month, set that month’s repayment to 0 on the run.',
+        ],
+      },
+      {
+        title: 'Change the PAYE or SSNIT rates',
+        steps: [
+          'Open Accounting › Payroll › PAYE and SSNIT rates and press "New rates". It starts as a copy of the latest rates.',
+          'Choose the first month they apply from and change the bands or rates. Past months keep the rates they were run with.',
+          'Rates no run has used can still be edited or deleted.',
+        ],
+        tip: 'The rates loaded are GRA’s monthly bands from 1 September 2026 and SSNIT’s 2026 minimum and maximum. Have the tax adviser confirm them before the first live run.',
+      },
+    ],
+    goodToKnow: [
+      'SSNIT is 5.5% from the employee and 13% from the company on basic salary, between the monthly minimum and maximum. Tier 2 is 5% of it, paid to the trustee; the rest goes to SSNIT as Tier 1.',
+      'A bonus up to 15% of annual basic salary is taxed at 5% on its own; anything above is added to that month’s income.',
+      'Salaries no longer need the "Monthly salaries" journal template. Accounting home warns if a month has both.',
+    ],
+  },
+  {
     id: 'financial-statements',
     group: 'Accounting',
     title: 'Financial statements',

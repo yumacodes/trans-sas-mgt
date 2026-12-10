@@ -18,6 +18,8 @@ export const DOCUMENT_TYPES = [
   'bill',
   'supplier_payment',
   'asset',
+  'employee',
+  'payroll',
 ] as const;
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 
@@ -38,6 +40,8 @@ export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   bill: 'Supplier bill',
   supplier_payment: 'Supplier payment',
   asset: 'Fixed asset',
+  employee: 'Employee',
+  payroll: 'Payroll run',
 };
 
 export const DEFAULT_DOCUMENT_PREFIXES: Record<DocumentType, string> = {
@@ -57,6 +61,8 @@ export const DEFAULT_DOCUMENT_PREFIXES: Record<DocumentType, string> = {
   bill: 'BIL',
   supplier_payment: 'SPY',
   asset: 'FA',
+  employee: 'EMP',
+  payroll: 'PAY',
 };
 
 const prefix = z

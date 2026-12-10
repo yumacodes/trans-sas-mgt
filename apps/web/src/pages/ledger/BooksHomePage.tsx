@@ -242,6 +242,24 @@ export default function BooksHomePage() {
                 ? `Nothing recorded for ${monthLabel(a.missingMonthly.month)}: ${a.missingMonthly.categories.join(', ')}`
                 : 'Monthly bills are all recorded for last month'}
             </Attention>
+            <Attention ok={!a.payrollNotRun} to="/accounting/payroll">
+              {a.payrollNotRun ? `Payroll for ${monthLabel(a.payrollNotRun)} hasn't been approved` : 'Payroll is up to date'}
+            </Attention>
+            {a.payrollOwed.map((o) => (
+              <Attention key={`${o.runId}-${o.label}`} ok={false} to={`/accounting/payroll/${o.runId}`}>
+                {`${o.label} for ${monthLabel(o.month)}: ${ghs(o.outstanding)} ${o.overdue ? 'overdue since' : 'due'} ${formatDate(o.dueDate)}`}
+              </Attention>
+            ))}
+            {a.employeesMissingDetails > 0 && (
+              <Attention ok={false} to="/accounting/employees">
+                {`${a.employeesMissingDetails} ${a.employeesMissingDetails === 1 ? 'employee is' : 'employees are'} missing a Ghana Card, SSNIT number or bank details`}
+              </Attention>
+            )}
+            {a.salariesTwice.length > 0 && (
+              <Attention ok={false} to="/accounting/journals">
+                {`Salaries were posted by journal as well as by payroll in ${a.salariesTwice.map(monthLabel).join(', ')}`}
+              </Attention>
+            )}
             <Attention ok={a.unlockedMonths === 0} to="/accounting/settings">
               <span className="inline-flex items-center gap-1">
                 <Lock className="size-3.5" aria-hidden />

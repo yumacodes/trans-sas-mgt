@@ -1,5 +1,14 @@
 # Finance, phase 4: payroll
 
+> **Built (December 2026).** Differences from the plan below:
+> - **No voluntary Tier 3** relief yet. Chargeable income is pay less employee SSNIT only.
+> - **Loan repayments are lines on the run** (kind "loan"), not a separate `loan_repayments` table. A loan's balance counts approved runs only.
+> - **Payments of what a run owes** are their own records (`payroll_payments`), posted straight from the run, not through journal templates. A payment can be removed (its journal is reversed) and the run reopened once none are left.
+> - **Rates apply from the first of a month.** The run picks the latest rates starting on or before the month.
+> - **SSNIT on allowances** is a tick on the rates rather than on the employee.
+> - **The first run can be for any month up to the current one;** after it, months go in order and a new month can't start while the last is a draft.
+> - The SSNIT, PAYE, Tier 2 and bank files are Excel in a plain layout; GRA's and SSNIT's portal templates may need their columns reordered.
+
 **Goal:** after phase 4 the Account Officer runs the monthly payroll in the system instead of a spreadsheet. The system works out PAYE and SSNIT for each employee, produces the payslips and the GRA and SSNIT returns, and writes the salaries journal itself. Today salaries go in with the "Monthly salaries" journal template, typed from figures worked out elsewhere.
 
 Same access rule as phases 1 to 3: the Account Officer only (`ledger.use`, never anyone who manages users). Salaries are the most sensitive figures in the company, so nobody else sees them, administrators included. Payroll is one new tab under **Accounting**, which can be shown or hidden on the Account Officer role like the other Accounting pages.

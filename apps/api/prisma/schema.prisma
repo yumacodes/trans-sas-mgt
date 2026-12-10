@@ -81,6 +81,7 @@ model UserProfile {
   journalsCreated       JournalEntry[]          @relation("JournalCreatedBy")
   journalsPosted        JournalEntry[]          @relation("JournalPostedBy")
   fxRates               FxRate[]
+  employee              Employee?
 
   @@index([isActive])
   @@map("user_profiles")
@@ -272,6 +273,8 @@ model Branch {
   journalLines      JournalLine[]
   supplierBills     SupplierBill[]
   fixedAssets       FixedAsset[]
+  employees         Employee[]
+  payrollLines      PayrollLine[]
 
   @@index([managerUserId])
   @@map("branches")
@@ -1560,6 +1563,7 @@ enum JournalSource {
   bank
   depreciation
   asset_disposal
+  payroll
 }
 
 enum JournalStatus {
@@ -1603,6 +1607,8 @@ model LedgerAccount {
   assetExpenseCategories AssetCategory[]      @relation("AssetCategoryExpense")
   assetProceeds          FixedAsset[]         @relation("AssetProceedsAccount")
   expenseCategories      ExpenseCategory[]
+  employeeLoans          EmployeeLoan[]
+  payrollPayments        PayrollPayment[]
 
   @@map("ledger_accounts")
 }
@@ -2108,4 +2114,195 @@ model PrepaymentRelease {
   @@unique([expenseId, month])
   @@index([runId])
   @@map("prepayment_releases")
+}
+
+// ── Payroll ──────────────────────────────────────────────────────────────────
+
+model Employee {
+  id            String    @id @default(uuid()) @db.Uuid
+  number        String    @unique
+  fullName      String
+  branchId      String?   @db.Uuid
+  jobTitle      String?
+  email         String?
+  phone         String?
+  startDate     DateTime  @db.Date
+  endDate       DateTime? @db.Date
+  ghanaCard     String?
+  ssnitNumber   String?
+  tier2Trustee  String?
+  /// bank, mobile_money or cash
+  payMethod     String    @default("bank")
+  bankName      String?
+  bankBranch    String?
+  accountName   String?
+  accountNumber String?
+  basicSalary   Decimal   @db.Decimal(18, 2)
+  resident      Boolean   @default(true)
+  ssnitExempt   Boolean   @default(false)
+  juniorStaff   Boolean   @default(false)
+  userId        String?   @unique @db.Uuid
+  notes         String?
+  createdById   String    @db.Uuid
+  createdAt     DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime  @updatedAt @db.Timestamptz(6)
+
+  branch     Branch?             @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  user       UserProfile?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  allowances EmployeeAllowance[]
+  loans      EmployeeLoan[]
+  lines      PayrollLine[]
+
+  @@index([branchId])
+  @@map("employees")
+}
+
+model EmployeeAllowance {
+  id         String  @id @default(uuid()) @db.Uuid
+  employeeId String  @db.Uuid
+  name       String
+  amount     Decimal @db.Decimal(18, 2)
+  taxable    Boolean @default(true)
+  isActive   Boolean @default(true)
+
+  employee Employee @relation(fields: [employeeId], references: [id], onDelete: Cascade)
+
+  @@index([employeeId])
+  @@map("employee_allowances")
+}
+
+model PayrollRates {
+  id            String   @id @default(uuid()) @db.Uuid
+  effectiveFrom DateTime @unique @db.Date
+  rates         Json
+  note          String?
+  createdById   String?  @db.Uuid
+  createdAt     DateTime @default(now()) @db.Timestamptz(6)
+
+  runs PayrollRun[]
+
+  @@map("payroll_rates")
+}
+
+model EmployeeLoan {
+  id                String    @id @default(uuid()) @db.Uuid
+  employeeId        String    @db.Uuid
+  /// loan or advance
+  kind              String    @default("loan")
+  date              DateTime  @db.Date
+  amount            Decimal   @db.Decimal(18, 2)
+  monthlyRepayment  Decimal   @db.Decimal(18, 2)
+  /// First day of the first month repaid from pay.
+  firstMonth        DateTime  @db.Date
+  paidFromAccountId String    @db.Uuid
+  entryId           String?   @db.Uuid
+  note              String?
+  cancelledAt       DateTime? @db.Timestamptz(6)
+  createdById       String    @db.Uuid
+  createdAt         DateTime  @default(now()) @db.Timestamptz(6)
+
+  employee        Employee          @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  paidFromAccount LedgerAccount     @relation(fields: [paidFromAccountId], references: [id], onDelete: Restrict)
+  repayments      PayrollLineItem[]
+
+  @@index([employeeId])
+  @@map("employee_loans")
+}
+
+model PayrollRun {
+  id           String    @id @default(uuid()) @db.Uuid
+  number       String    @unique
+  /// First day of the month paid.
+  month        DateTime  @unique @db.Date
+  /// draft, approved or paid
+  status       String    @default("draft")
+  payDate      DateTime  @db.Date
+  workingDays  Int       @default(22)
+  ratesId      String    @db.Uuid
+  /// The source id of its salaries journal; new each time it is approved.
+  postingId    String?   @db.Uuid
+  entryId      String?   @db.Uuid
+  approvedById String?   @db.Uuid
+  approvedAt   DateTime? @db.Timestamptz(6)
+  createdById  String    @db.Uuid
+  createdAt    DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime  @updatedAt @db.Timestamptz(6)
+
+  rates    PayrollRates     @relation(fields: [ratesId], references: [id], onDelete: Restrict)
+  lines    PayrollLine[]
+  payments PayrollPayment[]
+
+  @@map("payroll_runs")
+}
+
+model PayrollLine {
+  id             String    @id @default(uuid()) @db.Uuid
+  runId          String    @db.Uuid
+  employeeId     String    @db.Uuid
+  branchId       String?   @db.Uuid
+  basicSalary    Decimal   @db.Decimal(18, 2)
+  unpaidDays     Decimal   @default(0) @db.Decimal(5, 2)
+  /// The employee's regular allowances for the month: [{name, amount, taxable}].
+  allowances     Json      @default("[]")
+  /// The employee's details as paid, so a past payslip never changes.
+  employee       Json
+  /// Every figure worked out, with the rates used.
+  calc           Json
+  gross          Decimal   @db.Decimal(18, 2)
+  employeeSsnit  Decimal   @db.Decimal(18, 2)
+  employerSsnit  Decimal   @db.Decimal(18, 2)
+  tier1          Decimal   @db.Decimal(18, 2)
+  tier2          Decimal   @db.Decimal(18, 2)
+  paye           Decimal   @db.Decimal(18, 2)
+  loanRepayments Decimal   @db.Decimal(18, 2)
+  deductions     Decimal   @db.Decimal(18, 2)
+  net            Decimal   @db.Decimal(18, 2)
+  emailedAt      DateTime? @db.Timestamptz(6)
+
+  run            PayrollRun        @relation(fields: [runId], references: [id], onDelete: Cascade)
+  employeeRecord Employee          @relation(fields: [employeeId], references: [id], onDelete: Restrict)
+  branch         Branch?           @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  items          PayrollLineItem[]
+
+  @@unique([runId, employeeId])
+  @@index([employeeId])
+  @@map("payroll_lines")
+}
+
+model PayrollLineItem {
+  id          String  @id @default(uuid()) @db.Uuid
+  lineId      String  @db.Uuid
+  /// earning, overtime, bonus, deduction or loan
+  kind        String
+  description String
+  amount      Decimal @db.Decimal(18, 2)
+  taxable     Boolean @default(true)
+  loanId      String? @db.Uuid
+
+  line PayrollLine   @relation(fields: [lineId], references: [id], onDelete: Cascade)
+  loan EmployeeLoan? @relation(fields: [loanId], references: [id], onDelete: Restrict)
+
+  @@index([lineId])
+  @@index([loanId])
+  @@map("payroll_line_items")
+}
+
+model PayrollPayment {
+  id          String   @id @default(uuid()) @db.Uuid
+  runId       String   @db.Uuid
+  /// net, paye, tier1, tier2 or deductions
+  kind        String
+  date        DateTime @db.Date
+  amount      Decimal  @db.Decimal(18, 2)
+  accountId   String   @db.Uuid
+  reference   String?
+  entryId     String?  @db.Uuid
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  run     PayrollRun    @relation(fields: [runId], references: [id], onDelete: Restrict)
+  account LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([runId])
+  @@map("payroll_payments")
 }

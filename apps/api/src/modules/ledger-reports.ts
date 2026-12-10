@@ -44,6 +44,7 @@ import {
   type Sums,
 } from '../services/ledger-statements';
 import { ageing } from './books-payables';
+import { payrollAttention } from './books-payroll';
 
 /**
  * Financial statements and the Books home summary, built from posted journal lines.
@@ -479,6 +480,7 @@ ledgerReportsRouter.get('/dashboard', async (_req, res) => {
       lockedUntil,
       unlockedMonths,
       ...books.attention,
+      ...(await payrollAttention(prisma)),
     },
   };
   ok(res, dto);

@@ -73,6 +73,13 @@ export const MENU_TABS = [
     see: ['ledger.use'],
   },
   {
+    id: 'books-payroll',
+    label: 'Payroll, employees and staff loans',
+    section: 'Accounting (Account Officer only)',
+    paths: ['/accounting/payroll', '/accounting/employees'],
+    see: ['ledger.use'],
+  },
+  {
     id: 'books-settings',
     label: 'Exceptions and settings',
     section: 'Accounting (Account Officer only)',

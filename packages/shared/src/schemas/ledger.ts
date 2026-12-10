@@ -100,6 +100,14 @@ export const LEDGER_SYSTEM_KEYS = [
   'disposal_gain',
   'disposal_loss',
   'prepaid_expenses',
+  'staff_loans',
+  'salaries_expense',
+  'ssnit_employer',
+  'salaries_payable',
+  'paye_payable',
+  'ssnit_payable',
+  'tier2_payable',
+  'payroll_deductions',
 ] as const;
 export type LedgerSystemKey = (typeof LEDGER_SYSTEM_KEYS)[number];
 
@@ -128,6 +136,7 @@ export const JOURNAL_SOURCES = [
   'bank',
   'depreciation',
   'asset_disposal',
+  'payroll',
 ] as const;
 export type JournalSource = (typeof JOURNAL_SOURCES)[number];
 export const JOURNAL_SOURCE_LABELS: Record<JournalSource, string> = {
@@ -143,6 +152,7 @@ export const JOURNAL_SOURCE_LABELS: Record<JournalSource, string> = {
   bank: 'Bank statement',
   depreciation: 'Depreciation',
   asset_disposal: 'Asset disposal',
+  payroll: 'Payroll',
 };
 
 /**
@@ -646,6 +656,14 @@ export interface LedgerDashboardDto {
     depreciationDue: string | null;
     /** Monthly expense categories (electricity, water…) with nothing recorded last month. */
     missingMonthly: { month: string; categories: string[] } | null;
+    /** A finished month with employees on the payroll and no run yet. */
+    payrollNotRun: string | null;
+    /** PAYE, SSNIT and salaries still owed by approved runs, overdue or due within a week. */
+    payrollOwed: { runId: string; month: string; label: string; outstanding: string; dueDate: string; overdue: boolean }[];
+    /** Employees on the payroll missing a Ghana Card, SSNIT number or bank details. */
+    employeesMissingDetails: number;
+    /** Months with both a payroll run and a salaries journal typed by hand. */
+    salariesTwice: string[];
   };
 }
 

@@ -57,6 +57,7 @@ import { booksAssetsRouter } from './books-assets';
 import { booksBankRouter } from './books-bank';
 import { booksExpenseCategoriesRouter } from './books-expense-categories';
 import { booksPayablesRouter } from './books-payables';
+import { booksPayrollRouter } from './books-payroll';
 
 /**
  * The general ledger: chart of accounts, journals, general ledger, trial balance and the
@@ -1213,6 +1214,7 @@ ledgerRouter.use(ledgerReportsRouter);
 ledgerRouter.use(booksPayablesRouter);
 ledgerRouter.use(booksBankRouter);
 ledgerRouter.use(booksAssetsRouter);
+ledgerRouter.use(booksPayrollRouter);
 ledgerRouter.use(booksExpenseCategoriesRouter);
 
 /** Payment methods in a fixed order, for the settings screen. */

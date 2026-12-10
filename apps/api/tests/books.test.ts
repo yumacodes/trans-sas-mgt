@@ -176,3 +176,55 @@ describe('expense categories and prepaid expenses', async () => {
     expect(isPrepayment({ transactionDate: d('2026-01-05'), periodFrom: d('2026-01-01'), periodTo: d('2026-12-31') }, false)).toBe(false);
   });
 });
+
+describe('payroll journal', async () => {
+  const { calculatePay, payrollRatesSchema } = await import('@tsm/shared');
+  const { payrollJournalLines } = await import('../src/modules/books-payroll');
+  const rates = payrollRatesSchema.parse({
+    payeBands: [
+      { width: '588', rate: '0' },
+      { width: '80', rate: '5' },
+      { width: '100', rate: '10' },
+      { width: '2900', rate: '17.5' },
+      { width: '16000', rate: '25' },
+      { width: '30332', rate: '30' },
+      { width: null, rate: '35' },
+    ],
+    ssnitEmployeeRate: '5.5',
+    ssnitEmployerRate: '13',
+    tier2Rate: '5',
+    ssnitFloor: '587.79',
+    ssnitCeiling: '69000',
+    bonusCapPercent: '15',
+    bonusRate: '5',
+    overtimeThresholdPercent: '50',
+    overtimeLowRate: '5',
+    overtimeHighRate: '10',
+    nonResidentRate: '25',
+  });
+  const base = { unpaidDays: '0', workingDays: 22, resident: true, ssnitExempt: false, juniorStaff: false, bonusFlatThisYear: '0' };
+
+  it('balances, splits by branch and credits each payable', () => {
+    const a = calculatePay({ ...base, basicSalary: '5000', allowances: [{ name: 'Transport', amount: '500', taxable: true }], items: [{ kind: 'loan', amount: '200', taxable: false }] }, rates);
+    const b = calculatePay({ ...base, basicSalary: '500', allowances: [], items: [{ kind: 'deduction', amount: '25', taxable: false }, { kind: 'bonus', amount: '300', taxable: true }] }, rates);
+    const c = calculatePay({ ...base, basicSalary: '3333.33', unpaidDays: '1', allowances: [{ name: 'Rent', amount: '400', taxable: false }], items: [] }, rates);
+    const lines = payrollJournalLines(
+      [
+        { branchId: 'accra', calc: a },
+        { branchId: 'kumasi', calc: b },
+        { branchId: 'accra', calc: c },
+      ],
+      '2026-12',
+    );
+    const dr = lines.reduce((t, l) => t + Number(l.debit ?? 0), 0);
+    const cr = lines.reduce((t, l) => t + Number(l.credit ?? 0), 0);
+    expect(dr.toFixed(2)).toBe(cr.toFixed(2));
+    const total = (key: string, branchId?: string) =>
+      lines.filter((l) => l.account === key && (!branchId || l.branchId === branchId)).reduce((t, l) => t + Number(l.debit ?? 0) + Number(l.credit ?? 0), 0).toFixed(2);
+    expect(total('salaries_payable')).toBe((Number(a.net) + Number(b.net) + Number(c.net)).toFixed(2));
+    expect(total('staff_loans')).toBe('200.00');
+    expect(total('payroll_deductions', 'kumasi')).toBe('25.00');
+    expect(total('salaries_expense', 'accra')).toBe((Number(a.gross) + Number(c.gross)).toFixed(2));
+    expect(total('tier2_payable')).toBe((Number(a.tier2) + Number(b.tier2) + Number(c.tier2)).toFixed(2));
+  });
+});

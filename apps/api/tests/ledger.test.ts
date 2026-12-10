@@ -101,6 +101,11 @@ describe('who keeps the books', () => {
     '/api/v1/ledger/assets-register',
     '/api/v1/ledger/depreciation/runs',
     '/api/v1/ledger/expense-categories',
+    '/api/v1/ledger/payroll/employees',
+    '/api/v1/ledger/payroll/runs',
+    '/api/v1/ledger/payroll/rates',
+    '/api/v1/ledger/payroll/loans',
+    '/api/v1/ledger/payroll/annual?year=2026',
   ])('refuses an administrator the statements and books pages: %s', async (path) => {
     signIn(ALL_PERMISSIONS);
     const res = await request(app).get(path).set('Authorization', await auth());
@@ -121,6 +126,10 @@ describe('who keeps the books', () => {
     ['/api/v1/ledger/bank/import', {}],
     ['/api/v1/ledger/depreciation/run', { month: '2026-01' }],
     ['/api/v1/ledger/expense-categories', { name: 'X' }],
+    ['/api/v1/ledger/payroll/employees', { fullName: 'X' }],
+    ['/api/v1/ledger/payroll/runs', { month: '2026-12' }],
+    ['/api/v1/ledger/payroll/loans', {}],
+    ['/api/v1/ledger/payroll/runs/00000000-0000-4000-8000-000000000101/approve', {}],
     ['/api/v1/ledger/assets/00000000-0000-4000-8000-000000000101/dispose', {}],
   ])('refuses an administrator who posts to the books: %s', async (path, body) => {
     signIn(ALL_PERMISSIONS);
