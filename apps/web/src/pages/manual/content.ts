@@ -77,7 +77,6 @@ export const MANUAL_GROUPS = [
   'Sales & Delivery',
   'Records',
   'Communication',
-  'Finance',
   'Accounting',
   'Expenses',
   'Stock Management',
@@ -529,7 +528,7 @@ export const MANUAL: ManualSection[] = [
   /* ───────────── Finance ───────────── */
   {
     id: 'payments',
-    group: 'Finance',
+    group: 'Accounting',
     title: 'Payment',
     icon: Banknote,
     to: '/payments',
@@ -574,9 +573,9 @@ export const MANUAL: ManualSection[] = [
         title: 'From goods received to supplier paid',
         steps: [
           { label: 'Goods received', note: 'Purchasing records the goods receipt; the stock and what is owed post themselves.' },
-          { label: 'Bill entered', note: 'Books › Supplier Bills › New bill, with the purchase chosen.' },
+          { label: 'Bill entered', note: 'Accounting › Supplier Bills › New bill, with the purchase chosen.' },
           { label: 'Bill approved', note: 'Any price or tax difference from the receipt posts now.' },
-          { label: 'Supplier paid', note: 'Pay from the bill, or Books › Supplier Payments.' },
+          { label: 'Supplier paid', note: 'Pay from the bill, or Accounting › Supplier Payments.' },
         ],
       },
     ],
@@ -584,7 +583,7 @@ export const MANUAL: ManualSection[] = [
       {
         title: 'Enter a supplier’s bill',
         steps: [
-          'Open Books › Supplier Bills and press "New bill".',
+          'Open Accounting › Supplier Bills and press "New bill".',
           'Choose the supplier and type their invoice number and date. Leave the due date empty to use the supplier’s payment terms (30 days unless changed).',
           'For goods, choose the purchase and press "Bill everything received". Only goods already received can be billed; change the price if the supplier charged a different one.',
           'For services, equipment or anything else, add a line and choose the account it goes to (for equipment, an asset account).',
@@ -595,7 +594,7 @@ export const MANUAL: ManualSection[] = [
       {
         title: 'Pay a supplier',
         steps: [
-          'Open the bill and press "Pay", or open Books › Supplier Payments and press "Pay a supplier".',
+          'Open the bill and press "Pay", or open Accounting › Supplier Payments and press "Pay a supplier".',
           'Choose the bank or cash account it was paid from and enter the amount.',
           'Type the amount against each bill, or press "Oldest first" to spread it over the bills by due date.',
           'Anything not set against a bill stays as credit with the supplier. Use it later from a bill’s "Use credit" button.',
@@ -612,7 +611,7 @@ export const MANUAL: ManualSection[] = [
       },
     ],
     goodToKnow: [
-      'Books › Aged Payables shows what is owed to each supplier by how overdue it is.',
+      'Accounting › Aged Payables shows what is owed to each supplier by how overdue it is.',
       'Payments made earlier with the "Pay a supplier" journal show as credit with that supplier and can be used on their bills.',
     ],
   },
@@ -630,7 +629,7 @@ export const MANUAL: ManualSection[] = [
       {
         title: 'Chase what clients owe',
         steps: [
-          'Open Books › Aged Receivables and choose the date.',
+          'Open Accounting › Aged Receivables and choose the date.',
           'Each client’s balance is split into not yet due, 1–30, 31–60, 61–90 and over 90 days overdue. The total agrees with Receivables in the books.',
           'Click a client to see each sale still owing, change their payment terms, or open their statement.',
         ],
@@ -639,7 +638,7 @@ export const MANUAL: ManualSection[] = [
       {
         title: 'Send a client their statement',
         steps: [
-          'Open Books › Statements of Account, choose Client, the client and the dates.',
+          'Open Accounting › Statements of Account, choose Client, the client and the dates.',
           'It lists every charge and payment with a running balance, and how long the balance has been owing.',
           'Press Print or PDF, or "Email" to send it as a PDF from the sales address.',
         ],
@@ -675,7 +674,7 @@ export const MANUAL: ManualSection[] = [
         title: 'Import a bank statement',
         steps: [
           'Download the statement from the bank as CSV or Excel.',
-          'Open Books › Bank Reconciliation, choose the account and press "Import statement".',
+          'Open Accounting › Bank Reconciliation, choose the account and press "Import statement".',
           'The first time, say which column holds the date, description and amounts, and how dates are written. The choice is remembered for that account.',
           'Check the preview and press "Import". Lines already imported before are skipped, so importing an overlapping statement is safe.',
         ],
@@ -716,7 +715,7 @@ export const MANUAL: ManualSection[] = [
       {
         title: 'Add an asset',
         steps: [
-          'Open Books › Fixed Assets › Not yet registered: every bill, journal or bank posting to an asset account shows here. Press "Register".',
+          'Open Accounting › Fixed Assets › Not yet registered: every bill, journal or bank posting to an asset account shows here. Press "Register".',
           'Or press "Add an asset" for one bought before the books started.',
           'Check the category, useful life and residual value. Computers and software start at 3 years, everything else at 5, straight line.',
           'For an asset bought before the books started, enter the depreciation already charged in the old books; the rest is spread over its remaining life.',
@@ -726,7 +725,7 @@ export const MANUAL: ManualSection[] = [
       {
         title: 'Charge depreciation each month',
         steps: [
-          'Open Books › Depreciation. It shows the next month to charge, by category and by asset.',
+          'Open Accounting › Depreciation. It shows the next month to charge, by category and by asset.',
           'Press "Post". One journal is posted for the month; months go in order and none can be charged twice.',
           'A missed month is caught up in the next one. Only the latest month can be undone.',
         ],
@@ -760,10 +759,10 @@ export const MANUAL: ManualSection[] = [
         title: 'Closing a year',
         steps: [
           { label: 'Post the year’s journals', note: 'Salaries, rent release and anything else for the year; run depreciation to December.' },
-          { label: 'Reconcile every bank', note: 'Books › Bank Reconciliation, to the last day of the year.' },
+          { label: 'Reconcile every bank', note: 'Accounting › Bank Reconciliation, to the last day of the year.' },
           { label: 'Clear Exceptions', note: 'No held entries, no unallocated categories, nothing left in transit.' },
           { label: 'Post the tax provision', note: 'From the Income Statement, "Post the tax provision".' },
-          { label: 'Lock the year', note: 'Books › Settings › Lock date, set to the last day of the year.' },
+          { label: 'Lock the year', note: 'Accounting › Settings › Lock date, set to the last day of the year.' },
           { label: 'Print the statements', note: 'Each statement has Print, PDF and Excel.' },
         ],
       },
@@ -772,7 +771,7 @@ export const MANUAL: ManualSection[] = [
       {
         title: 'Read the Income Statement',
         steps: [
-          'Open Books › Income Statement and choose the period: this month, this quarter, this financial year, or any dates.',
+          'Open Accounting › Income Statement and choose the period: this month, this quarter, this financial year, or any dates.',
           'It works down from net revenue through cost of sales and gross profit, each expense account, operating profit and income tax, to net profit.',
           'Choose "Compare with" for a column beside it with the change, or "Month by month" to see each month of the year side by side.',
           'Choose a branch to see only what was recorded against it.',
@@ -791,7 +790,7 @@ export const MANUAL: ManualSection[] = [
       {
         title: 'Read the Financial Position',
         steps: [
-          'Open Books › Financial Position and choose the date.',
+          'Open Accounting › Financial Position and choose the date.',
           'It must read "Total assets equal total equity and liabilities".',
           'Profit for the year shows in equity by itself; profit of earlier years is in Retained earnings brought forward. No closing journal is needed.',
           'Press "By client" beside Receivables, or "By supplier" beside Payables, for who owes what.',
@@ -801,7 +800,7 @@ export const MANUAL: ManualSection[] = [
       {
         title: 'Read the Cash Flows',
         steps: [
-          'Open Books › Cash Flows and choose the period.',
+          'Open Accounting › Cash Flows and choose the period.',
           'Each amount is money that came into or went out of a bank or cash account, grouped by operating, investing and financing activities.',
           'The last line must equal the bank and cash balances on the last day.',
           'Open "Check: profit to net cash from operating activities" to see how profit turned into cash.',
@@ -811,7 +810,7 @@ export const MANUAL: ManualSection[] = [
       {
         title: 'Lock a finished period',
         steps: [
-          'Open Books › Settings and find "Lock date".',
+          'Open Accounting › Settings and find "Lock date".',
           'Choose the last day of the finished period and press "Lock".',
           'To reopen, choose an earlier date (or "Unlock all"), say why, and press "Reopen".',
         ],
@@ -819,7 +818,7 @@ export const MANUAL: ManualSection[] = [
       },
     ],
     goodToKnow: [
-      'Books › Home shows this year’s results, the bank and cash balances, what is owed, and anything that needs attention.',
+      'Accounting › Home shows this year’s results, the bank and cash balances, what is owed, and anything that needs attention.',
       'The statements use posted entries only. Drafts and held entries are left out.',
       'The Financial Position and Cash Flows are for the whole company; only the Income Statement can be filtered by branch.',
       'The financial year runs January to December unless changed in Settings.',
@@ -828,7 +827,7 @@ export const MANUAL: ManualSection[] = [
   {
     id: 'books',
     group: 'Accounting',
-    title: 'Books (general ledger)',
+    title: 'General ledger',
     icon: BookOpenCheck,
     to: '/accounting/journals',
     anyOf: ['ledger.use'],
@@ -858,8 +857,8 @@ export const MANUAL: ManualSection[] = [
       {
         title: 'Start the books',
         steps: [
-          'Open Books › Settings and check the books start date and which account each payment method pays into.',
-          'Open Books › Journals and press "Opening balances".',
+          'Open Accounting › Settings and check the books start date and which account each payment method pays into.',
+          'Open Accounting › Journals and press "Opening balances".',
           'Enter what each account held on the start date: banks, stock, what clients owe, what you owe, capital. Put any difference on 3090 Opening balance equity.',
           'Press "Save draft", open it and press "Post".',
         ],
@@ -882,7 +881,7 @@ export const MANUAL: ManualSection[] = [
       {
         title: 'Clear the exceptions',
         steps: [
-          'Open Books › Exceptions.',
+          'Open Accounting › Exceptions.',
           'Held entries in dollars or pounds need a rate: press "Add rate", save the rate for that date, then "Try again".',
           'Stock with no cost: enter the cost of one unit and press "Post".',
           'Unallocated expense categories: choose the account and press "Move". Later expenses of that category post there directly.',
@@ -891,7 +890,7 @@ export const MANUAL: ManualSection[] = [
       {
         title: 'Read the books',
         steps: [
-          'Books › Trial Balance shows every account’s balance as at a date; it must read "Balanced".',
+          'Accounting › Trial Balance shows every account’s balance as at a date; it must read "Balanced".',
           'Select an account name to open its General Ledger: every posted line with a running balance.',
           'Press "Print", "PDF" or "Excel" to take either report away.',
         ],
@@ -899,7 +898,7 @@ export const MANUAL: ManualSection[] = [
       {
         title: 'Keep your own templates',
         steps: [
-          'Open Books › Templates.',
+          'Open Accounting › Templates.',
           'Press "New template", name it and choose the account and side (debit or credit) of each line.',
           'Press "Use" beside a template to start a journal from it.',
         ],
@@ -1234,7 +1233,7 @@ export const MANUAL: ManualSection[] = [
           'Open "Detailed permissions" and tick or untick them, grouped by area.',
           'Save. It takes effect immediately for everyone with the role.',
         ],
-        tip: 'The Administrator role always has every permission, but its tabs can still be chosen. Books pages can only be shown on the Account Officer role.',
+        tip: 'The Administrator role always has every permission, but its tabs can still be chosen. Accounting pages (other than Payment) can only be shown on the Account Officer role.',
       },
     ],
   },

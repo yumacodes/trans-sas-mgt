@@ -18,12 +18,15 @@ const navLabels = (perms: readonly Permission[]) => {
 describe('the books', () => {
   it('appear for the Account Officer', () => {
     expect(navLabels(DEFAULT_ROLE_PERMISSIONS.accountant.permissions)).toEqual(
-      expect.arrayContaining(['Books', 'Journals', 'Trial Balance', 'General Ledger']),
+      expect.arrayContaining(['Accounting', 'Payment', 'Journals', 'Trial Balance', 'General Ledger']),
     );
   });
 
-  it('stay hidden from administrators, even holding every permission', () => {
-    expect(navLabels(DEFAULT_ROLE_PERMISSIONS.admin.permissions)).not.toContain('Books');
-    expect(navLabels(ALL_PERMISSIONS)).not.toContain('Books');
+  it('stay hidden from administrators, even holding every permission, who see only Payment under Accounting', () => {
+    for (const perms of [DEFAULT_ROLE_PERMISSIONS.admin.permissions, ALL_PERMISSIONS]) {
+      const labels = navLabels(perms);
+      expect(labels).toContain('Payment');
+      for (const page of ['Home', 'Journals', 'Trial Balance', 'Bank Reconciliation']) expect(labels).not.toContain(page);
+    }
   });
 });

@@ -98,7 +98,7 @@ export default function BooksHomePage() {
   if (query.isError) {
     return (
       <>
-        <PageHeader title="Books" />
+        <PageHeader title="Accounting" />
         <ErrorState message={errorMessage(query.error)} onRetry={() => void query.refetch()} />
       </>
     );
@@ -106,7 +106,7 @@ export default function BooksHomePage() {
   if (!d) {
     return (
       <>
-        <PageHeader title="Books" />
+        <PageHeader title="Accounting" />
         <Card>
           <Loading />
         </Card>
@@ -124,7 +124,7 @@ export default function BooksHomePage() {
 
   return (
     <>
-      <PageHeader title="Books" description={`The company's results and position from the books. This financial year so far: ${year}.`} />
+      <PageHeader title="Accounting" description={`The company's results and position from the books. This financial year so far: ${year}.`} />
 
       <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Figure label="Net revenue" value={ghs(y.netRevenue)} to={isLink} hint="This financial year" />

@@ -4,7 +4,6 @@ import {
   ArrowLeftRight,
   ArrowUpFromLine,
   CalendarDays,
-  Banknote,
   BarChart3,
   BookOpen,
   BookOpenCheck,
@@ -34,7 +33,6 @@ export const NAV_GROUPS = [
   'Sales & Delivery',
   'Records',
   'Communication',
-  'Finance',
   'Accounting',
   'Expenses',
   'Stock Management',
@@ -106,12 +104,13 @@ const ITEMS: NavItem[] = [
     anyOf: ['messages.read', 'messages.send'],
   },
   { id: 'social', to: '/social', group: 'Communication', label: 'Social Media', icon: Share2, anyOf: ['social.read'] },
-  { id: 'payment', to: '/payments', group: 'Finance', label: 'Payment', icon: Banknote, anyOf: ['payments.read'] },
   {
-    // Only the Account Officer: canAny refuses 'ledger.use' to anyone who manages users.
-    id: 'accounting', group: 'Accounting', label: 'Books', icon: BookOpenCheck, anyOf: ['ledger.use'],
+    // The books pages are the Account Officer's only: canAny refuses 'ledger.use' to anyone
+    // who manages users. Payment sits here too, for everyone who can see payments.
+    id: 'accounting', group: 'Accounting', label: 'Accounting', icon: BookOpenCheck, anyOf: ['ledger.use', 'payments.read'],
     children: [
       { id: 'ledger-home', label: 'Home', to: '/accounting/home', anyOf: ['ledger.use'] },
+      { id: 'payment', label: 'Payment', to: '/payments', anyOf: ['payments.read'] },
       { id: 'ledger-journals', label: 'Journals', to: '/accounting/journals', anyOf: ['ledger.use'] },
       { id: 'ledger-bills', label: 'Supplier Bills', to: '/accounting/bills', anyOf: ['ledger.use'] },
       { id: 'ledger-spay', label: 'Supplier Payments', to: '/accounting/supplier-payments', anyOf: ['ledger.use'] },

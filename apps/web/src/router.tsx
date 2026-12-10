@@ -140,7 +140,7 @@ export const routes: RouteObject[] = [
       {
         path: 'payments',
         element: <RequirePermission anyOf={['payments.read']} />,
-        children: [{ index: true, element: <PaymentsPage />, handle: h('Payment', 'Finance') }],
+        children: [{ index: true, element: <PaymentsPage />, handle: h('Payment', 'Accounting') }],
       },
       {
         path: 'tender-schedule',
@@ -207,7 +207,7 @@ export const routes: RouteObject[] = [
         element: <RequirePermission anyOf={['ledger.use']} />,
         children: [
           { index: true, element: <BooksIndex /> },
-          { path: 'home', element: <BooksHomePage />, handle: h('Books', 'Accounting') },
+          { path: 'home', element: <BooksHomePage />, handle: h('Accounting', 'Accounting') },
           { path: 'income-statement', element: <IncomeStatementPage />, handle: h('Income Statement', 'Accounting') },
           { path: 'financial-position', element: <FinancialPositionPage />, handle: h('Financial Position', 'Accounting') },
           { path: 'cash-flows', element: <CashFlowsPage />, handle: h('Cash Flows', 'Accounting') },
