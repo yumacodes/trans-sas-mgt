@@ -91,6 +91,15 @@ describe('who keeps the books', () => {
     '/api/v1/ledger/dashboard',
     '/api/v1/ledger/templates',
     '/api/v1/ledger/trial-balance/pdf',
+    '/api/v1/ledger/bills',
+    '/api/v1/ledger/supplier-payments',
+    '/api/v1/ledger/ageing/client',
+    '/api/v1/ledger/ageing/supplier/pdf',
+    '/api/v1/ledger/party-statement?kind=client&partyId=00000000-0000-4000-8000-000000000101&dateFrom=2026-01-01&dateTo=2026-03-31',
+    '/api/v1/ledger/bank/accounts',
+    '/api/v1/ledger/assets',
+    '/api/v1/ledger/assets-register',
+    '/api/v1/ledger/depreciation/runs',
   ])('refuses an administrator the statements and books pages: %s', async (path) => {
     signIn(ALL_PERMISSIONS);
     const res = await request(app).get(path).set('Authorization', await auth());
@@ -103,6 +112,19 @@ describe('who keeps the books', () => {
       .get('/api/v1/attachments?ownerType=journal&ownerId=00000000-0000-4000-8000-000000000101')
       .set('Authorization', await auth());
     expect(res.status).toBe(403);
+  });
+
+  it.each([
+    ['/api/v1/ledger/bills/00000000-0000-4000-8000-000000000101/approve', {}],
+    ['/api/v1/ledger/supplier-payments', {}],
+    ['/api/v1/ledger/bank/import', {}],
+    ['/api/v1/ledger/depreciation/run', { month: '2026-01' }],
+    ['/api/v1/ledger/assets/00000000-0000-4000-8000-000000000101/dispose', {}],
+  ])('refuses an administrator who posts to the books: %s', async (path, body) => {
+    signIn(ALL_PERMISSIONS);
+    const res = await request(app).post(path).set('Authorization', await auth()).send(body);
+    expect(res.status).toBe(403);
+    expect(db.$transaction).not.toHaveBeenCalled();
   });
 
   it('refuses everyone else', async () => {

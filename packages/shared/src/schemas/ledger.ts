@@ -92,6 +92,13 @@ export const LEDGER_SYSTEM_KEYS = [
   'unallocated_expense',
   'income_tax',
   'corporate_tax_payable',
+  'accumulated_depreciation',
+  'bank_charges',
+  'price_differences',
+  'fx_differences',
+  'cash_differences',
+  'disposal_gain',
+  'disposal_loss',
 ] as const;
 export type LedgerSystemKey = (typeof LEDGER_SYSTEM_KEYS)[number];
 
@@ -107,7 +114,20 @@ export const CASH_FLOW_CLASS_LABELS: Record<CashFlowClass, string> = {
 export const defaultCashFlowClass = (group: LedgerGroup): CashFlowClass =>
   group === 'non_current_asset' ? 'investing' : group === 'non_current_liability' ? 'financing' : 'operating';
 
-export const JOURNAL_SOURCES = ['manual', 'opening_balance', 'sale', 'payment', 'expense', 'stock', 'reversal'] as const;
+export const JOURNAL_SOURCES = [
+  'manual',
+  'opening_balance',
+  'sale',
+  'payment',
+  'expense',
+  'stock',
+  'reversal',
+  'bill',
+  'supplier_payment',
+  'bank',
+  'depreciation',
+  'asset_disposal',
+] as const;
 export type JournalSource = (typeof JOURNAL_SOURCES)[number];
 export const JOURNAL_SOURCE_LABELS: Record<JournalSource, string> = {
   manual: 'Manual journal',
@@ -117,6 +137,11 @@ export const JOURNAL_SOURCE_LABELS: Record<JournalSource, string> = {
   expense: 'Expense',
   stock: 'Stock',
   reversal: 'Reversal',
+  bill: 'Supplier bill',
+  supplier_payment: 'Supplier payment',
+  bank: 'Bank statement',
+  depreciation: 'Depreciation',
+  asset_disposal: 'Asset disposal',
 };
 
 /**
@@ -593,7 +618,7 @@ export interface LedgerDashboardDto {
     operatingExpenses: string;
     netProfit: string;
   };
-  cash: { accountId: string; code: string; name: string; balance: string }[];
+  cash: { accountId: string; code: string; name: string; balance: string; lastReconciled: string | null }[];
   receivables: string;
   payables: string;
   inputTax: string;
@@ -609,6 +634,15 @@ export interface LedgerDashboardDto {
     lockedUntil: string | null;
     /** Month ends since the lock date (or the books start) that are not locked yet. */
     unlockedMonths: number;
+    draftBills: number;
+    billsOverdue: number;
+    billsDueThisWeek: number;
+    /** Clients with money owing more than 60 days past due. */
+    clientsOver60: number;
+    /** Posted lines on asset accounts not yet in the fixed asset register. */
+    unregisteredAssets: number;
+    /** The month depreciation is due for next, when a finished month hasn't been run. */
+    depreciationDue: string | null;
   };
 }
 

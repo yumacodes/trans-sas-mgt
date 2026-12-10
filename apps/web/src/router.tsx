@@ -52,6 +52,13 @@ const TemplatesPage = lazy(() => import('@/pages/ledger/TemplatesPage'));
 const IncomeStatementPage = lazy(() => import('@/pages/ledger/StatementPages').then((m) => ({ default: m.IncomeStatementPage })));
 const FinancialPositionPage = lazy(() => import('@/pages/ledger/StatementPages').then((m) => ({ default: m.FinancialPositionPage })));
 const CashFlowsPage = lazy(() => import('@/pages/ledger/StatementPages').then((m) => ({ default: m.CashFlowsPage })));
+const BillsPage = lazy(() => import('@/pages/ledger/PayablesPages').then((m) => ({ default: m.BillsPage })));
+const SupplierPaymentsPage = lazy(() => import('@/pages/ledger/PayablesPages').then((m) => ({ default: m.SupplierPaymentsPage })));
+const AgeingPage = lazy(() => import('@/pages/ledger/AgeingPages').then((m) => ({ default: m.AgeingPage })));
+const PartyStatementPage = lazy(() => import('@/pages/ledger/AgeingPages').then((m) => ({ default: m.PartyStatementPage })));
+const BankPage = lazy(() => import('@/pages/ledger/BankPage'));
+const FixedAssetsPage = lazy(() => import('@/pages/ledger/AssetsPages').then((m) => ({ default: m.FixedAssetsPage })));
+const DepreciationPage = lazy(() => import('@/pages/ledger/AssetsPages').then((m) => ({ default: m.DepreciationPage })));
 const ManualPage = lazy(() => import('@/pages/manual/ManualPage'));
 
 const h = (title: string, section?: string): RouteHandle => ({ title, section });
@@ -189,6 +196,14 @@ export const routes: RouteObject[] = [
           { path: 'financial-position', element: <FinancialPositionPage />, handle: h('Financial Position', 'Accounting') },
           { path: 'cash-flows', element: <CashFlowsPage />, handle: h('Cash Flows', 'Accounting') },
           { path: 'templates', element: <TemplatesPage />, handle: h('Journal Templates', 'Accounting') },
+          { path: 'bills', element: <BillsPage />, handle: h('Supplier Bills', 'Accounting') },
+          { path: 'supplier-payments', element: <SupplierPaymentsPage />, handle: h('Supplier Payments', 'Accounting') },
+          { path: 'aged-payables', element: <AgeingPage kind="supplier" />, handle: h('Aged Payables', 'Accounting') },
+          { path: 'aged-receivables', element: <AgeingPage kind="client" />, handle: h('Aged Receivables', 'Accounting') },
+          { path: 'statements-of-account', element: <PartyStatementPage />, handle: h('Statements of Account', 'Accounting') },
+          { path: 'bank', element: <BankPage />, handle: h('Bank Reconciliation', 'Accounting') },
+          { path: 'assets', element: <FixedAssetsPage />, handle: h('Fixed Assets', 'Accounting') },
+          { path: 'depreciation', element: <DepreciationPage />, handle: h('Depreciation', 'Accounting') },
           { path: 'accounts', element: <ChartOfAccountsPage />, handle: h('Chart of Accounts', 'Accounting') },
           { path: 'journals', element: <JournalsPage />, handle: h('Journals', 'Accounting') },
           { path: 'general-ledger', element: <GeneralLedgerPage />, handle: h('General Ledger', 'Accounting') },

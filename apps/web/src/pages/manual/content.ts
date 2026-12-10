@@ -560,6 +560,192 @@ export const MANUAL: ManualSection[] = [
 
   /* ───────────── Accounting ───────────── */
   {
+    id: 'payables',
+    group: 'Accounting',
+    title: 'Supplier bills & payments',
+    icon: BookOpenCheck,
+    to: '/accounting/bills',
+    anyOf: ['ledger.use'],
+    who: 'The Account Officer only. Purchasing staff keep recording purchases and goods receipts as before.',
+    summary:
+      'Suppliers’ invoices, when they fall due, and the payments made against them. A goods receipt already puts what is owed in the books; the bill confirms the supplier’s price and tax, and sets the due date.',
+    flows: [
+      {
+        title: 'From goods received to supplier paid',
+        steps: [
+          { label: 'Goods received', note: 'Purchasing records the goods receipt; the stock and what is owed post themselves.' },
+          { label: 'Bill entered', note: 'Books › Supplier Bills › New bill, with the purchase chosen.' },
+          { label: 'Bill approved', note: 'Any price or tax difference from the receipt posts now.' },
+          { label: 'Supplier paid', note: 'Pay from the bill, or Books › Supplier Payments.' },
+        ],
+      },
+    ],
+    guides: [
+      {
+        title: 'Enter a supplier’s bill',
+        steps: [
+          'Open Books › Supplier Bills and press "New bill".',
+          'Choose the supplier and type their invoice number and date. Leave the due date empty to use the supplier’s payment terms (30 days unless changed).',
+          'For goods, choose the purchase and press "Bill everything received". Only goods already received can be billed; change the price if the supplier charged a different one.',
+          'For services, equipment or anything else, add a line and choose the account it goes to (for equipment, an asset account).',
+          'Save the draft, check it, and press "Approve".',
+        ],
+        tip: 'A bill for equipment also shows under Fixed Assets › Not yet registered until the asset is added to the register.',
+      },
+      {
+        title: 'Pay a supplier',
+        steps: [
+          'Open the bill and press "Pay", or open Books › Supplier Payments and press "Pay a supplier".',
+          'Choose the bank or cash account it was paid from and enter the amount.',
+          'Type the amount against each bill, or press "Oldest first" to spread it over the bills by due date.',
+          'Anything not set against a bill stays as credit with the supplier. Use it later from a bill’s "Use credit" button.',
+        ],
+        tip: 'For a bill in dollars or pounds, the difference between the rate on the bill and the rate on the payment day posts to Exchange differences by itself.',
+      },
+      {
+        title: 'Undo a mistake',
+        steps: [
+          'A draft bill can be edited or deleted.',
+          'An approved bill with nothing paid can be voided, with a reason; its entry is reversed.',
+          'To void a bill that has payments, void the payments first. A voided payment leaves its bills owing again.',
+        ],
+      },
+    ],
+    goodToKnow: [
+      'Books › Aged Payables shows what is owed to each supplier by how overdue it is.',
+      'Payments made earlier with the "Pay a supplier" journal show as credit with that supplier and can be used on their bills.',
+    ],
+  },
+  {
+    id: 'ageing',
+    group: 'Accounting',
+    title: 'Ageing & statements of account',
+    icon: BookOpenCheck,
+    to: '/accounting/aged-receivables',
+    anyOf: ['ledger.use'],
+    who: 'The Account Officer only.',
+    summary:
+      'Who owes the company and whom the company owes, split by how long it has been overdue, and a statement for any client or supplier that can be printed or emailed.',
+    guides: [
+      {
+        title: 'Chase what clients owe',
+        steps: [
+          'Open Books › Aged Receivables and choose the date.',
+          'Each client’s balance is split into not yet due, 1–30, 31–60, 61–90 and over 90 days overdue. The total agrees with Receivables in the books.',
+          'Click a client to see each sale still owing, change their payment terms, or open their statement.',
+        ],
+        tip: 'A sale is due on its own due date, or its date plus the client’s payment terms. Opening balances and journals show under "Opening & other".',
+      },
+      {
+        title: 'Send a client their statement',
+        steps: [
+          'Open Books › Statements of Account, choose Client, the client and the dates.',
+          'It lists every charge and payment with a running balance, and how long the balance has been owing.',
+          'Press Print or PDF, or "Email" to send it as a PDF from the sales address.',
+        ],
+      },
+    ],
+    goodToKnow: [
+      'Aged Payables works the same way for suppliers. Goods received but not yet billed show under "Not billed & other".',
+      'A client or supplier whose entries are all in one foreign currency gets a statement in that currency; otherwise it is in cedis.',
+    ],
+  },
+  {
+    id: 'bank-reconciliation',
+    group: 'Accounting',
+    title: 'Bank reconciliation',
+    icon: BookOpenCheck,
+    to: '/accounting/bank',
+    anyOf: ['ledger.use'],
+    who: 'The Account Officer only.',
+    summary: 'Check the books against the bank’s statement: match each line, post what only the bank knew about (charges, interest), and confirm they agree at a date.',
+    flows: [
+      {
+        title: 'Each month',
+        steps: [
+          { label: 'Import the statement', note: 'CSV or Excel from the bank.' },
+          { label: 'Accept the likely matches', note: 'Same amount, within three days.' },
+          { label: 'Match or post the rest', note: 'Charges and interest are posted from the line.' },
+          { label: 'Mark as reconciled', note: 'When the difference is nil.' },
+        ],
+      },
+    ],
+    guides: [
+      {
+        title: 'Import a bank statement',
+        steps: [
+          'Download the statement from the bank as CSV or Excel.',
+          'Open Books › Bank Reconciliation, choose the account and press "Import statement".',
+          'The first time, say which column holds the date, description and amounts, and how dates are written. The choice is remembered for that account.',
+          'Check the preview and press "Import". Lines already imported before are skipped, so importing an overlapping statement is safe.',
+        ],
+      },
+      {
+        title: 'Match and reconcile',
+        steps: [
+          'Press "Accept all" for the suggested matches, or "Tick them" to check them first.',
+          'For the rest, tick lines on both sides with the same total and press "Match". One deposit can match several receipts.',
+          'For a line only the bank knew about, press "Post", choose the account (bank charges are suggested for money out) and it is posted and matched.',
+          'Under Reconcile, enter the statement’s closing balance for the date. When the difference is nil, press "Mark as reconciled".',
+        ],
+        tip: 'Book entries from before the first imported statement can be ticked and marked "Cleared before the statements".',
+      },
+      {
+        title: 'Count petty cash',
+        steps: [
+          'Choose the cash account and press "Count cash".',
+          'Enter the cash counted and a note. Any difference from the books posts to Cash differences and the count is recorded as a reconciliation.',
+        ],
+      },
+    ],
+    goodToKnow: [
+      'A reconciled date locks its matches. To change them, reopen the reconciliation with a reason; the newest is reopened first.',
+      'Each reconciliation can be downloaded as a PDF for the auditor.',
+    ],
+  },
+  {
+    id: 'fixed-assets',
+    group: 'Accounting',
+    title: 'Fixed assets & depreciation',
+    icon: BookOpenCheck,
+    to: '/accounting/assets',
+    anyOf: ['ledger.use'],
+    who: 'The Account Officer only.',
+    summary: 'A register of everything the company owns for more than a year, with its cost, depreciation and book value, and a monthly depreciation run that posts itself.',
+    guides: [
+      {
+        title: 'Add an asset',
+        steps: [
+          'Open Books › Fixed Assets › Not yet registered: every bill, journal or bank posting to an asset account shows here. Press "Register".',
+          'Or press "Add an asset" for one bought before the books started.',
+          'Check the category, useful life and residual value. Computers and software start at 3 years, everything else at 5, straight line.',
+          'For an asset bought before the books started, enter the depreciation already charged in the old books; the rest is spread over its remaining life.',
+        ],
+        tip: 'Registering an asset posts nothing: its cost is already in the books. Its cost and opening value must match the opening balances.',
+      },
+      {
+        title: 'Charge depreciation each month',
+        steps: [
+          'Open Books › Depreciation. It shows the next month to charge, by category and by asset.',
+          'Press "Post". One journal is posted for the month; months go in order and none can be charged twice.',
+          'A missed month is caught up in the next one. Only the latest month can be undone.',
+        ],
+      },
+      {
+        title: 'Sell or scrap an asset',
+        steps: [
+          'Open the asset and press "Sell or scrap".',
+          'Enter the date, any money received and the account it went into, and what happened.',
+          'Depreciation is charged to that month, the asset leaves the books, and the difference posts as a gain or loss on disposal.',
+        ],
+      },
+    ],
+    goodToKnow: [
+      'Fixed Assets › Register & schedule gives the register at any date and the year schedule auditors ask for, with Print, PDF and Excel. Their totals are checked against the Financial Position.',
+      'Once depreciation is charged on an asset, its cost, dates and life can no longer be edited.',
+    ],
+  },
+  {
     id: 'financial-statements',
     group: 'Accounting',
     title: 'Financial statements',
@@ -573,7 +759,8 @@ export const MANUAL: ManualSection[] = [
       {
         title: 'Closing a year',
         steps: [
-          { label: 'Post the year’s journals', note: 'Salaries, rent release, depreciation and anything else for the year.' },
+          { label: 'Post the year’s journals', note: 'Salaries, rent release and anything else for the year; run depreciation to December.' },
+          { label: 'Reconcile every bank', note: 'Books › Bank Reconciliation, to the last day of the year.' },
           { label: 'Clear Exceptions', note: 'No held entries, no unallocated categories, nothing left in transit.' },
           { label: 'Post the tax provision', note: 'From the Income Statement, "Post the tax provision".' },
           { label: 'Lock the year', note: 'Books › Settings › Lock date, set to the last day of the year.' },

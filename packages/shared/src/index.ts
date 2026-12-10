@@ -25,3 +25,4 @@ export * from './schemas/leave';
 export * from './schemas/whatsapp';
 export * from './schemas/transfer';
 export * from './schemas/ledger';
+export * from './schemas/books';

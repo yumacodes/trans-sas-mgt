@@ -268,6 +268,8 @@ model Branch {
   transfersOut      StockTransfer[]        @relation("TransferFrom")
   transfersIn       StockTransfer[]        @relation("TransferTo")
   journalLines      JournalLine[]
+  supplierBills     SupplierBill[]
+  fixedAssets       FixedAsset[]
 
   @@index([managerUserId])
   @@map("branches")
@@ -347,6 +349,8 @@ model Client {
   sales             Sale[]
   journalLines      JournalLine[]
   waybills          Waybill[]
+  /// Days after the sale date a sale without its own due date falls due.
+  paymentTermsDays  Int                  @default(30)
   proformas         Proforma[]
   tenders           Tender[]
   acceptanceLetters AcceptanceLetter[]
@@ -1146,9 +1150,15 @@ model Supplier {
   createdAt     DateTime @default(now()) @db.Timestamptz(6)
   updatedAt     DateTime @updatedAt @db.Timestamptz(6)
 
-  createdBy    UserProfile   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  createdBy        UserProfile @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  /// Days after the bill date a supplier's bill falls due.
+  paymentTermsDays Int         @default(30)
+
   purchases    Purchase[]
   journalLines JournalLine[]
+  bills        SupplierBill[]
+  payments     SupplierPayment[]
+  fixedAssets  FixedAsset[]
 
   @@index([name])
   @@index([isActive])
@@ -1190,6 +1200,7 @@ model Purchase {
   createdBy UserProfile    @relation(fields: [createdById], references: [id], onDelete: Restrict)
   items     PurchaseItem[]
   receipts  GoodsReceipt[]
+  bills     SupplierBill[]
 
   @@index([branchId])
   @@index([supplierId])
@@ -1213,6 +1224,7 @@ model PurchaseItem {
   purchase  Purchase           @relation(fields: [purchaseId], references: [id], onDelete: Cascade)
   stockItem StockItem          @relation(fields: [stockItemId], references: [id], onDelete: Restrict)
   received  GoodsReceiptLine[]
+  billLines SupplierBillLine[]
 
   @@index([purchaseId, position])
   @@index([stockItemId])
@@ -1530,6 +1542,11 @@ enum JournalSource {
   expense
   stock
   reversal
+  bill
+  supplier_payment
+  bank
+  depreciation
+  asset_disposal
 }
 
 enum JournalStatus {
@@ -1546,22 +1563,32 @@ enum JournalHeldReason {
 /// The chart of accounts. Codes are fixed once used; systemKey marks the accounts the
 /// automatic postings rely on.
 model LedgerAccount {
-  id          String            @id @default(uuid()) @db.Uuid
-  code        String            @unique
-  name        String
-  type        LedgerAccountType
-  group       String
-  isPosting   Boolean           @default(true)
-  isActive    Boolean           @default(true)
-  systemKey   String?           @unique
-  description String?
+  id            String            @id @default(uuid()) @db.Uuid
+  code          String            @unique
+  name          String
+  type          LedgerAccountType
+  group         String
+  isPosting     Boolean           @default(true)
+  isActive      Boolean           @default(true)
+  systemKey     String?           @unique
+  description   String?
   /// operating, investing or financing: where cash paid or received against this
   /// account is shown in the Statement of Cash Flows.
-  cashFlowClass String          @default("operating")
-  createdAt   DateTime          @default(now()) @db.Timestamptz(6)
-  updatedAt   DateTime          @updatedAt @db.Timestamptz(6)
+  cashFlowClass String            @default("operating")
+  createdAt     DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt     DateTime          @updatedAt @db.Timestamptz(6)
 
-  lines JournalLine[]
+  lines                  JournalLine[]
+  billLines              SupplierBillLine[]
+  supplierPayments       SupplierPayment[]
+  bankStatements         BankStatement[]
+  bankStatementLines     BankStatementLine[]
+  bankMatches            BankMatch[]
+  bankReconciliations    BankReconciliation[]
+  bankImportLayout       BankImportLayout?
+  assetCategories        AssetCategory[]      @relation("AssetCategoryAccount")
+  assetExpenseCategories AssetCategory[]      @relation("AssetCategoryExpense")
+  assetProceeds          FixedAsset[]         @relation("AssetProceedsAccount")
 
   @@map("ledger_accounts")
 }
@@ -1625,6 +1652,10 @@ model JournalLine {
   client   Client?       @relation(fields: [clientId], references: [id], onDelete: Restrict)
   supplier Supplier?     @relation(fields: [supplierId], references: [id], onDelete: Restrict)
 
+  bankMatch    BankMatchJournalLine?
+  fixedAssets  FixedAsset[]
+  assetIgnored AssetIgnoredLine?
+
   @@unique([entryId, lineNo])
   @@index([accountId])
   @@index([clientId])
@@ -1649,34 +1680,375 @@ model FxRate {
 
 /// Single row: when the books start and which account each payment method pays into.
 model LedgerSettings {
-  id                      Int      @id @default(1)
-  booksStartDate          DateTime @db.Date
+  id                      Int       @id @default(1)
+  booksStartDate          DateTime  @db.Date
   methodAccounts          Json
   /// Expense category (lower case) → expense account, set when the Account Officer
   /// reclassifies a category from Exceptions.
-  expenseCategoryAccounts Json     @default("{}")
+  expenseCategoryAccounts Json      @default("{}")
   /// Nothing can be posted on or before this date (enforced by a trigger). Empty: open.
   lockedUntil             DateTime? @db.Date
   /// Corporate tax rate (percent) used to estimate tax on the Income Statement.
-  corporateTaxRate        Decimal  @default(25) @db.Decimal(5, 2)
+  corporateTaxRate        Decimal   @default(25) @db.Decimal(5, 2)
   /// First month of the financial year, 1-12.
-  financialYearStartMonth Int      @default(1)
-  updatedAt               DateTime @updatedAt @db.Timestamptz(6)
+  financialYearStartMonth Int       @default(1)
+  updatedAt               DateTime  @updatedAt @db.Timestamptz(6)
 
   @@map("ledger_settings")
 }
 
 /// Ready-made journal lines the Account Officer starts a journal from; only amounts are typed.
 model JournalTemplate {
-  id          String   @id @default(uuid()) @db.Uuid
+  id        String   @id @default(uuid()) @db.Uuid
   /// Set on templates the app links to (e.g. "tax_provision" from the Income Statement).
-  key         String?  @unique
-  name        String   @unique
-  memo        String
+  key       String?  @unique
+  name      String   @unique
+  memo      String
   /// [{ accountId, side: "debit" | "credit", description? }]
-  lines       Json
-  createdAt   DateTime @default(now()) @db.Timestamptz(6)
-  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
+  lines     Json
+  createdAt DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
 
   @@map("journal_templates")
+}
+
+// ── Finance phase 3: supplier bills and payments ──────────────────────────────
+
+enum SupplierBillStatus {
+  draft
+  approved
+  part_paid
+  paid
+  void
+}
+
+/// A supplier's invoice. Goods lines confirm what a goods receipt already owed; other
+/// lines (services, equipment on credit) post to their own account when approved.
+model SupplierBill {
+  id                String             @id @default(uuid()) @db.Uuid
+  number            String             @unique
+  supplierId        String             @db.Uuid
+  supplierInvoiceNo String
+  purchaseId        String?            @db.Uuid
+  branchId          String?            @db.Uuid
+  billDate          DateTime           @db.Date
+  dueDate           DateTime           @db.Date
+  currency          String             @db.Char(3)
+  taxRate           Decimal            @default(0) @db.Decimal(5, 2)
+  subtotal          Decimal            @db.Decimal(18, 2)
+  taxAmount         Decimal            @db.Decimal(18, 2)
+  total             Decimal            @db.Decimal(18, 2)
+  /// Cedis this bill is carried at in Payables (its total, for a bill in cedis).
+  baseTotal         Decimal            @default(0) @db.Decimal(18, 2)
+  amountPaid        Decimal            @default(0) @db.Decimal(18, 2)
+  status            SupplierBillStatus @default(draft)
+  notes             String?
+  createdById       String             @db.Uuid
+  approvedById      String?            @db.Uuid
+  approvedAt        DateTime?          @db.Timestamptz(6)
+  voidedAt          DateTime?          @db.Timestamptz(6)
+  voidReason        String?
+  createdAt         DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime           @updatedAt @db.Timestamptz(6)
+
+  supplier    Supplier                    @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  purchase    Purchase?                   @relation(fields: [purchaseId], references: [id], onDelete: Restrict)
+  branch      Branch?                     @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  lines       SupplierBillLine[]
+  allocations SupplierPaymentAllocation[]
+
+  @@unique([supplierId, supplierInvoiceNo])
+  @@index([status])
+  @@index([dueDate])
+  @@index([purchaseId])
+  @@map("supplier_bills")
+}
+
+model SupplierBillLine {
+  id             String  @id @default(uuid()) @db.Uuid
+  billId         String  @db.Uuid
+  lineNo         Int
+  /// goods (a purchase line already received) or other (posted to accountId)
+  kind           String
+  purchaseItemId String? @db.Uuid
+  accountId      String? @db.Uuid
+  description    String
+  quantity       Decimal @db.Decimal(18, 3)
+  unitPrice      Decimal @db.Decimal(18, 4)
+  amount         Decimal @db.Decimal(18, 2)
+
+  bill         SupplierBill   @relation(fields: [billId], references: [id], onDelete: Cascade)
+  purchaseItem PurchaseItem?  @relation(fields: [purchaseItemId], references: [id], onDelete: Restrict)
+  account      LedgerAccount? @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@unique([billId, lineNo])
+  @@index([purchaseItemId])
+  @@map("supplier_bill_lines")
+}
+
+enum SupplierPaymentStatus {
+  posted
+  void
+}
+
+model SupplierPayment {
+  id          String                @id @default(uuid()) @db.Uuid
+  number      String                @unique
+  supplierId  String                @db.Uuid
+  paymentDate DateTime              @db.Date
+  /// The bank or cash account the money left.
+  accountId   String                @db.Uuid
+  currency    String                @db.Char(3)
+  amount      Decimal               @db.Decimal(18, 2)
+  reference   String?
+  notes       String?
+  status      SupplierPaymentStatus @default(posted)
+  voidedAt    DateTime?             @db.Timestamptz(6)
+  voidReason  String?
+  createdById String                @db.Uuid
+  createdAt   DateTime              @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime              @updatedAt @db.Timestamptz(6)
+
+  supplier    Supplier                    @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  account     LedgerAccount               @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  allocations SupplierPaymentAllocation[]
+
+  @@index([supplierId])
+  @@index([paymentDate])
+  @@map("supplier_payments")
+}
+
+/// Part of a payment (or, with no payment, of earlier credit on the supplier's account)
+/// set against a bill.
+model SupplierPaymentAllocation {
+  id          String    @id @default(uuid()) @db.Uuid
+  paymentId   String?   @db.Uuid
+  billId      String    @db.Uuid
+  date        DateTime  @db.Date
+  amount      Decimal   @db.Decimal(18, 2)
+  /// Cedis of the bill's carrying amount this settles.
+  baseAmount  Decimal   @db.Decimal(18, 2)
+  voidedAt    DateTime? @db.Timestamptz(6)
+  createdById String    @db.Uuid
+  createdAt   DateTime  @default(now()) @db.Timestamptz(6)
+
+  payment SupplierPayment? @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+  bill    SupplierBill     @relation(fields: [billId], references: [id], onDelete: Restrict)
+
+  @@index([paymentId])
+  @@index([billId])
+  @@map("supplier_payment_allocations")
+}
+
+// ── Finance phase 3: bank reconciliation ───────────────────────────────────
+
+model BankStatement {
+  id           String   @id @default(uuid()) @db.Uuid
+  accountId    String   @db.Uuid
+  fileName     String
+  lineCount    Int
+  importedById String   @db.Uuid
+  importedAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  account LedgerAccount       @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  lines   BankStatementLine[]
+
+  @@index([accountId])
+  @@map("bank_statements")
+}
+
+model BankStatementLine {
+  id          String   @id @default(uuid()) @db.Uuid
+  statementId String   @db.Uuid
+  accountId   String   @db.Uuid
+  date        DateTime @db.Date
+  description String
+  reference   String?
+  /// Money in is positive, money out negative.
+  amount      Decimal  @db.Decimal(18, 2)
+  balance     Decimal? @db.Decimal(18, 2)
+  /// Identifies the line so the same statement can be imported twice safely.
+  fingerprint String
+  matchId     String?  @db.Uuid
+
+  statement BankStatement @relation(fields: [statementId], references: [id], onDelete: Cascade)
+  account   LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  match     BankMatch?    @relation(fields: [matchId], references: [id], onDelete: SetNull)
+
+  @@unique([accountId, fingerprint])
+  @@index([accountId, date])
+  @@index([matchId])
+  @@map("bank_statement_lines")
+}
+
+/// Statement lines and book lines that are the same money.
+model BankMatch {
+  id          String   @id @default(uuid()) @db.Uuid
+  accountId   String   @db.Uuid
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  account        LedgerAccount          @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  statementLines BankStatementLine[]
+  journalLines   BankMatchJournalLine[]
+
+  @@index([accountId])
+  @@map("bank_matches")
+}
+
+model BankMatchJournalLine {
+  journalLineId String @id @db.Uuid
+  matchId       String @db.Uuid
+
+  match       BankMatch   @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  journalLine JournalLine @relation(fields: [journalLineId], references: [id], onDelete: Restrict)
+
+  @@index([matchId])
+  @@map("bank_match_journal_lines")
+}
+
+model BankReconciliation {
+  id               String    @id @default(uuid()) @db.Uuid
+  accountId        String    @db.Uuid
+  date             DateTime  @db.Date
+  statementBalance Decimal   @db.Decimal(18, 2)
+  bookBalance      Decimal   @db.Decimal(18, 2)
+  /// Book lines not yet through the bank (net, money in positive).
+  unpresented      Decimal   @db.Decimal(18, 2)
+  /// Statement lines not yet in the books (net, money in positive).
+  uncleared        Decimal   @db.Decimal(18, 2)
+  doneById         String    @db.Uuid
+  doneAt           DateTime  @default(now()) @db.Timestamptz(6)
+  reopenedById     String?   @db.Uuid
+  reopenedAt       DateTime? @db.Timestamptz(6)
+  reopenReason     String?
+
+  account LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+
+  @@index([accountId, date])
+  @@map("bank_reconciliations")
+}
+
+/// Which columns of a bank's statement file hold what, remembered per account.
+model BankImportLayout {
+  accountId String   @id @db.Uuid
+  layout    Json
+  updatedAt DateTime @updatedAt @db.Timestamptz(6)
+
+  account LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@map("bank_import_layouts")
+}
+
+// ── Finance phase 3: fixed assets ───────────────────────────────────────────
+
+model AssetCategory {
+  id               String   @id @default(uuid()) @db.Uuid
+  name             String   @unique
+  /// The asset account its assets sit in.
+  accountId        String   @db.Uuid
+  /// Depreciation (or amortisation) expense.
+  expenseAccountId String   @db.Uuid
+  lifeMonths       Int
+  /// straight_line or reducing_balance
+  method           String   @default("straight_line")
+  /// Yearly rate for reducing balance.
+  ratePercent      Decimal? @db.Decimal(5, 2)
+  isActive         Boolean  @default(true)
+  createdAt        DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @db.Timestamptz(6)
+
+  account        LedgerAccount @relation("AssetCategoryAccount", fields: [accountId], references: [id], onDelete: Restrict)
+  expenseAccount LedgerAccount @relation("AssetCategoryExpense", fields: [expenseAccountId], references: [id], onDelete: Restrict)
+  assets         FixedAsset[]
+
+  @@map("asset_categories")
+}
+
+model FixedAsset {
+  id                 String    @id @default(uuid()) @db.Uuid
+  number             String    @unique
+  name               String
+  tag                String?
+  categoryId         String    @db.Uuid
+  branchId           String?   @db.Uuid
+  supplierId         String?   @db.Uuid
+  purchaseDate       DateTime  @db.Date
+  cost               Decimal   @db.Decimal(18, 2)
+  residualValue      Decimal   @default(0) @db.Decimal(18, 2)
+  lifeMonths         Int
+  method             String    @default("straight_line")
+  ratePercent        Decimal?  @db.Decimal(5, 2)
+  /// Depreciation charged before the books started (assets brought in with the opening balances).
+  openingAccumulated Decimal   @default(0) @db.Decimal(18, 2)
+  /// The posted journal line that recorded its cost, when registered from the books.
+  sourceLineId       String?   @db.Uuid
+  /// active or disposed
+  status             String    @default("active")
+  disposedOn         DateTime? @db.Date
+  proceeds           Decimal?  @db.Decimal(18, 2)
+  proceedsAccountId  String?   @db.Uuid
+  disposalEntryId    String?   @db.Uuid
+  disposalNote       String?
+  notes              String?
+  createdById        String    @db.Uuid
+  createdAt          DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt          DateTime  @updatedAt @db.Timestamptz(6)
+
+  category        AssetCategory       @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  branch          Branch?             @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  supplier        Supplier?           @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+  sourceLine      JournalLine?        @relation(fields: [sourceLineId], references: [id], onDelete: Restrict)
+  proceedsAccount LedgerAccount?      @relation("AssetProceedsAccount", fields: [proceedsAccountId], references: [id], onDelete: Restrict)
+  depreciation    AssetDepreciation[]
+
+  @@index([categoryId])
+  @@index([status])
+  @@index([sourceLineId])
+  @@map("fixed_assets")
+}
+
+/// One month's depreciation for every asset, posted as one journal entry.
+model DepreciationRun {
+  id          String   @id @default(uuid()) @db.Uuid
+  /// First day of the month depreciated.
+  month       DateTime @unique @db.Date
+  entryId     String?  @db.Uuid
+  total       Decimal  @db.Decimal(18, 2)
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  charges AssetDepreciation[]
+
+  @@map("depreciation_runs")
+}
+
+model AssetDepreciation {
+  id      String   @id @default(uuid()) @db.Uuid
+  assetId String   @db.Uuid
+  /// First day of the month charged.
+  month   DateTime @db.Date
+  amount  Decimal  @db.Decimal(18, 2)
+  /// The monthly run that charged it; empty when charged on disposal.
+  runId   String?  @db.Uuid
+
+  asset FixedAsset       @relation(fields: [assetId], references: [id], onDelete: Restrict)
+  run   DepreciationRun? @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([assetId, month])
+  @@index([runId])
+  @@map("asset_depreciation")
+}
+
+/// A posted line on an asset account that is not an asset (a correction, say), so it
+/// stops being listed as "not yet in the register".
+model AssetIgnoredLine {
+  journalLineId String   @id @db.Uuid
+  reason        String
+  createdById   String   @db.Uuid
+  createdAt     DateTime @default(now()) @db.Timestamptz(6)
+
+  journalLine JournalLine @relation(fields: [journalLineId], references: [id], onDelete: Restrict)
+
+  @@map("asset_ignored_lines")
 }

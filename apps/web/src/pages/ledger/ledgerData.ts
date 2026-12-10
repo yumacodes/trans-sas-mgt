@@ -6,6 +6,7 @@ import type {
   LedgerAccountDto,
   LedgerExceptionsDto,
   LedgerOptionDto,
+  LedgerPartiesDto,
   LedgerSettingsDto,
 } from '@tsm/shared';
 import { api } from '@/lib/api';
@@ -55,6 +56,26 @@ export function useJournalTemplates() {
     queryFn: ({ signal }) => api.get<JournalTemplateDto[]>('/ledger/templates', undefined, signal),
     staleTime: 60_000,
   });
+}
+
+/** Every client and supplier, by name, for the Books pickers. */
+export function useLedgerParties() {
+  return useQuery({
+    queryKey: [...qk.ledger, 'parties'],
+    queryFn: ({ signal }) => api.get<LedgerPartiesDto>('/ledger/parties', undefined, signal),
+    staleTime: 5 * 60_000,
+  });
+}
+
+/** Bank and cash accounts that can take postings. */
+export function useBankAccountOptions() {
+  const accounts = useLedgerAccountOptions();
+  return { ...accounts, data: accounts.data?.filter((a) => a.group === 'bank_cash') };
+}
+
+/** An amount in its own currency, cedis written as GHS. */
+export function inCurrency(value: string | number | null | undefined, currency: string) {
+  return formatMoney(Number(value ?? 0), currency);
 }
 
 export function useLedgerDashboard() {

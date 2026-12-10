@@ -53,6 +53,9 @@ import { pdfCompany } from '../services/pdf-company';
 import { printAmount, renderLedgerPdf, type LedgerPrintable } from '../services/ledger-pdf';
 import { longDate } from '../services/ledger-statements';
 import { ledgerReportsRouter } from './ledger-reports';
+import { booksAssetsRouter } from './books-assets';
+import { booksBankRouter } from './books-bank';
+import { booksPayablesRouter } from './books-payables';
 
 /**
  * The general ledger: chart of accounts, journals, general ledger, trial balance and the
@@ -1206,6 +1209,9 @@ ledgerRouter.delete('/fx-rates/:id', async (req, res) => {
 
 // Financial statements, the Books home summary and balance breakdowns.
 ledgerRouter.use(ledgerReportsRouter);
+ledgerRouter.use(booksPayablesRouter);
+ledgerRouter.use(booksBankRouter);
+ledgerRouter.use(booksAssetsRouter);
 
 /** Payment methods in a fixed order, for the settings screen. */
 export const LEDGER_PAYMENT_METHODS = PAYMENT_METHODS;

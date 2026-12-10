@@ -42,6 +42,7 @@ import {
   type StatementAccount,
   type Sums,
 } from '../services/ledger-statements';
+import { ageing } from './books-payables';
 
 /**
  * Financial statements and the Books home summary, built from posted journal lines.
@@ -387,7 +388,8 @@ ledgerReportsRouter.get('/dashboard', async (_req, res) => {
   const from = yearStart < booksStart ? booksStart : yearStart;
   const chartFrom = monthStart(addMonths(today, -11));
 
-  const [ytd, balances, byMonth, held, unallocated, drafts] = await Promise.all([
+  const weekAhead = addDays(today, 7);
+  const [ytd, balances, byMonth, held, unallocated, drafts, books] = await Promise.all([
     sums({ from, to: today }),
     sums({ to: today }),
     monthlySums(chartFrom, today),
@@ -403,6 +405,7 @@ ledgerReportsRouter.get('/dashboard', async (_req, res) => {
         HAVING SUM(l."debit" - l."credit") <> 0
       ) categories`,
     prisma.journalEntry.count({ where: { status: 'draft' } }),
+    phaseThreeAttention(today, weekAhead),
   ]);
 
   const year = buildIncomeStatement({
@@ -453,7 +456,13 @@ ledgerReportsRouter.get('/dashboard', async (_req, res) => {
     },
     cash: accounts
       .filter((a) => a.group === 'bank_cash' && a.isPosting && (a.isActive || !(balances.get(a.id) ?? ZERO).isZero()))
-      .map((a) => ({ accountId: a.id, code: a.code, name: a.name, balance: (balances.get(a.id) ?? ZERO).toFixed(2) })),
+      .map((a) => ({
+        accountId: a.id,
+        code: a.code,
+        name: a.name,
+        balance: (balances.get(a.id) ?? ZERO).toFixed(2),
+        lastReconciled: books.reconciled.get(a.id) ?? null,
+      })),
     receivables: bal('receivables'),
     payables: bal('payables', true),
     inputTax: bal('input_tax'),
@@ -468,7 +477,47 @@ ledgerReportsRouter.get('/dashboard', async (_req, res) => {
       drafts,
       lockedUntil,
       unlockedMonths,
+      ...books.attention,
     },
   };
   ok(res, dto);
 });
+
+/** What phase 3 adds to Books › Home: bills, client ageing, reconciliations and depreciation. */
+async function phaseThreeAttention(today: string, weekAhead: string) {
+  const open = { in: ['approved', 'part_paid'] as ('approved' | 'part_paid')[] };
+  const lastMonth = addDays(monthStart(today), -1).slice(0, 7);
+  const [draftBills, billsOverdue, billsDueThisWeek, clients, unregistered, recs, lastRun, assets] = await Promise.all([
+    prisma.supplierBill.count({ where: { status: 'draft' } }),
+    prisma.supplierBill.count({ where: { status: open, dueDate: { lt: dateFromIso(today) } } }),
+    prisma.supplierBill.count({ where: { status: open, dueDate: { gte: dateFromIso(today), lte: dateFromIso(weekAhead) } } }),
+    ageing(prisma, 'client', today),
+    prisma.$queryRaw<{ n: bigint }[]>`
+      SELECT COUNT(*) AS n FROM journal_lines l
+      JOIN journal_entries e ON e."id" = l."entryId"
+      WHERE e."status" = 'posted' AND l."debit" > 0 AND e."source" NOT IN ('asset_disposal', 'reversal')
+        AND NOT EXISTS (SELECT 1 FROM journal_entries r WHERE r."reversesId" = e."id")
+        AND l."accountId" IN (SELECT "accountId" FROM asset_categories)
+        AND NOT EXISTS (SELECT 1 FROM asset_ignored_lines i WHERE i."journalLineId" = l."id")
+        AND l."debit" > COALESCE((SELECT SUM(f."cost") FROM fixed_assets f WHERE f."sourceLineId" = l."id"), 0)`,
+    prisma.bankReconciliation.groupBy({ by: ['accountId'], where: { reopenedAt: null }, _max: { date: true } }),
+    prisma.depreciationRun.findFirst({ orderBy: { month: 'desc' }, select: { month: true } }),
+    prisma.fixedAsset.findFirst({ where: { status: 'active' }, orderBy: { purchaseDate: 'asc' }, select: { purchaseDate: true } }),
+  ]);
+  let depreciationDue: string | null = null;
+  if (assets) {
+    const next = lastRun ? addMonths(isoDateOnly(lastRun.month), 1).slice(0, 7) : addMonths(monthStart(isoDateOnly(assets.purchaseDate)), 1).slice(0, 7);
+    if (next <= lastMonth) depreciationDue = next;
+  }
+  return {
+    reconciled: new Map(recs.map((r) => [r.accountId, r._max.date ? isoDateOnly(r._max.date) : null])),
+    attention: {
+      draftBills,
+      billsOverdue,
+      billsDueThisWeek,
+      clientsOver60: clients.rows.filter((r) => Number(r.buckets.d61_90) > 0 || Number(r.buckets.over_90) > 0).length,
+      unregisteredAssets: Number(unregistered[0]?.n ?? 0),
+      depreciationDue,
+    },
+  };
+}

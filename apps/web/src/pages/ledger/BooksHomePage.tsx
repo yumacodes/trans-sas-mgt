@@ -216,6 +216,27 @@ export default function BooksHomePage() {
             <Attention ok={a.drafts === 0} to="/accounting/journals">
               {a.drafts === 0 ? 'No draft journals' : `${a.drafts} draft ${a.drafts === 1 ? 'journal is' : 'journals are'} not posted`}
             </Attention>
+            <Attention ok={a.draftBills === 0} to="/accounting/bills?status=draft">
+              {a.draftBills === 0 ? 'No supplier bills waiting for approval' : `${a.draftBills} supplier ${a.draftBills === 1 ? 'bill is' : 'bills are'} waiting for approval`}
+            </Attention>
+            <Attention ok={a.billsOverdue === 0} to="/accounting/bills?overdue=true">
+              {a.billsOverdue === 0
+                ? `No supplier bills overdue${a.billsDueThisWeek ? ` · ${a.billsDueThisWeek} due this week` : ''}`
+                : `${a.billsOverdue} supplier ${a.billsOverdue === 1 ? 'bill is' : 'bills are'} overdue${a.billsDueThisWeek ? ` · ${a.billsDueThisWeek} more due this week` : ''}`}
+            </Attention>
+            <Attention ok={a.clientsOver60 === 0} to="/accounting/aged-receivables">
+              {a.clientsOver60 === 0
+                ? 'No client is more than 60 days overdue'
+                : `${a.clientsOver60} ${a.clientsOver60 === 1 ? 'client owes' : 'clients owe'} money more than 60 days overdue`}
+            </Attention>
+            <Attention ok={a.unregisteredAssets === 0} to="/accounting/assets?tab=unregistered">
+              {a.unregisteredAssets === 0
+                ? 'Every asset purchase is in the register'
+                : `${a.unregisteredAssets} asset ${a.unregisteredAssets === 1 ? 'purchase is' : 'purchases are'} not in the register`}
+            </Attention>
+            <Attention ok={!a.depreciationDue} to="/accounting/depreciation">
+              {a.depreciationDue ? `Depreciation for ${monthLabel(a.depreciationDue)} is due` : 'Depreciation is up to date'}
+            </Attention>
             <Attention ok={a.unlockedMonths === 0} to="/accounting/settings">
               <span className="inline-flex items-center gap-1">
                 <Lock className="size-3.5" aria-hidden />
@@ -242,7 +263,12 @@ export default function BooksHomePage() {
                 <Link to={`/accounting/general-ledger?account=${c.accountId}`} className="text-ink hover:text-accent hover:underline">
                   {c.name}
                 </Link>
-                <span className="tabular">{ghs(c.balance, { brackets: true })}</span>
+                <span className="text-right">
+                  <span className="tabular">{ghs(c.balance, { brackets: true })}</span>
+                  <Link to={`/accounting/bank?account=${c.accountId}`} className="block text-xs text-ink-subtle hover:text-accent">
+                    {c.lastReconciled ? `Reconciled to ${formatDate(c.lastReconciled)}` : 'Not reconciled'}
+                  </Link>
+                </span>
               </li>
             ))}
             <li className="mt-1 flex justify-between gap-3 border-t border-border pt-2 font-semibold">

@@ -17,7 +17,6 @@ import {
   type JournalInput,
   type JournalStatus,
   type JournalTemplateDto,
-  type LedgerPartiesDto,
 } from '@tsm/shared';
 import { AttachmentsPanel } from '@/components/app/AttachmentsPanel';
 import { usePdfActions } from '@/components/app/usePdfActions';
@@ -40,7 +39,7 @@ import { useBranchOptions, useListQuery } from '@/lib/queries';
 import { qk } from '@/lib/queryKeys';
 import { zodForm } from '@/lib/zodForm';
 import { LedgerTable } from './LedgerTable';
-import { accountLabel, amountOrBlank, ghs, useJournalTemplates, useLedgerAccountOptions, useLedgerSettings } from './ledgerData';
+import { accountLabel, amountOrBlank, ghs, useJournalTemplates, useLedgerAccountOptions, useLedgerParties, useLedgerSettings } from './ledgerData';
 
 const STATUS_TONE: Record<JournalStatus, 'neutral' | 'warning' | 'success'> = { draft: 'neutral', held: 'warning', posted: 'success' };
 
@@ -416,13 +415,7 @@ const linesFromTemplate = (template: JournalTemplateDto, amount = '') =>
     credit: l.side === 'credit' && template.lines.length === 2 ? amount : '',
   }));
 
-function useParties() {
-  return useQuery({
-    queryKey: [...qk.ledger, 'parties'],
-    queryFn: ({ signal }) => api.get<LedgerPartiesDto>('/ledger/parties', undefined, signal),
-    staleTime: 5 * 60_000,
-  });
-}
+
 
 function JournalFormDialog({
   open,
@@ -445,7 +438,7 @@ function JournalFormDialog({
   const branches = useBranchOptions();
   const settings = useLedgerSettings();
   const templates = useJournalTemplates();
-  const parties = useParties();
+  const parties = useLedgerParties();
   const keyOf = useMemo(() => new Map((accounts.data ?? []).map((a) => [a.id, a.systemKey])), [accounts.data]);
 
   const initial = useMemo((): JournalInput => {
