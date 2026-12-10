@@ -111,10 +111,15 @@ const ITEMS: NavItem[] = [
     // Only the Account Officer: canAny refuses 'ledger.use' to anyone who manages users.
     id: 'accounting', group: 'Accounting', label: 'Books', icon: BookOpenCheck, anyOf: ['ledger.use'],
     children: [
+      { id: 'ledger-home', label: 'Home', to: '/accounting/home', anyOf: ['ledger.use'] },
       { id: 'ledger-journals', label: 'Journals', to: '/accounting/journals', anyOf: ['ledger.use'] },
-      { id: 'ledger-accounts', label: 'Chart of Accounts', to: '/accounting/accounts', anyOf: ['ledger.use'] },
+      { id: 'ledger-is', label: 'Income Statement', to: '/accounting/income-statement', anyOf: ['ledger.use'] },
+      { id: 'ledger-fp', label: 'Financial Position', to: '/accounting/financial-position', anyOf: ['ledger.use'] },
+      { id: 'ledger-cf', label: 'Cash Flows', to: '/accounting/cash-flows', anyOf: ['ledger.use'] },
       { id: 'ledger-gl', label: 'General Ledger', to: '/accounting/general-ledger', anyOf: ['ledger.use'] },
       { id: 'ledger-tb', label: 'Trial Balance', to: '/accounting/trial-balance', anyOf: ['ledger.use'] },
+      { id: 'ledger-accounts', label: 'Chart of Accounts', to: '/accounting/accounts', anyOf: ['ledger.use'] },
+      { id: 'ledger-templates', label: 'Templates', to: '/accounting/templates', anyOf: ['ledger.use'] },
       { id: 'ledger-exceptions', label: 'Exceptions', to: '/accounting/exceptions', anyOf: ['ledger.use'] },
       { id: 'ledger-settings', label: 'Settings', to: '/accounting/settings', anyOf: ['ledger.use'] },
     ],

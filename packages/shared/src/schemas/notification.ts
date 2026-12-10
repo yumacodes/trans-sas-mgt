@@ -47,6 +47,7 @@ export const ATTACHMENT_OWNER_TYPES = [
   'expense',
   'client',
   'supplier',
+  'journal',
 ] as const;
 export type AttachmentOwnerType = (typeof ATTACHMENT_OWNER_TYPES)[number];
 export const ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024;

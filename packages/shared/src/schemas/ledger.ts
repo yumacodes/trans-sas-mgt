@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { toDecimal } from '../money';
-import { isoDate, listQuerySchema, optionalMoneyString, optionalText, requiredText, uuid } from './common';
+import { booleanQuery, isoDate, listQuerySchema, optionalMoneyString, optionalText, requiredText, uuid } from './common';
 import { PAYMENT_METHODS, type PaymentMethod } from './expense';
 
 /**
@@ -90,8 +90,22 @@ export const LEDGER_SYSTEM_KEYS = [
   'cost_of_sales',
   'stock_adjustments',
   'unallocated_expense',
+  'income_tax',
+  'corporate_tax_payable',
 ] as const;
 export type LedgerSystemKey = (typeof LEDGER_SYSTEM_KEYS)[number];
+
+/** Where cash paid or received against an account appears in the Statement of Cash Flows. */
+export const CASH_FLOW_CLASSES = ['operating', 'investing', 'financing'] as const;
+export type CashFlowClass = (typeof CASH_FLOW_CLASSES)[number];
+export const CASH_FLOW_CLASS_LABELS: Record<CashFlowClass, string> = {
+  operating: 'Operating activities',
+  investing: 'Investing activities',
+  financing: 'Financing activities',
+};
+/** The class a new account starts with, from its group. */
+export const defaultCashFlowClass = (group: LedgerGroup): CashFlowClass =>
+  group === 'non_current_asset' ? 'investing' : group === 'non_current_liability' ? 'financing' : 'operating';
 
 export const JOURNAL_SOURCES = ['manual', 'opening_balance', 'sale', 'payment', 'expense', 'stock', 'reversal'] as const;
 export type JournalSource = (typeof JOURNAL_SOURCES)[number];
@@ -141,6 +155,7 @@ export const ledgerAccountInputSchema = z
     group: z.enum(LEDGER_GROUPS),
     isPosting: z.boolean().default(true),
     description: optionalText(500),
+    cashFlowClass: z.enum(CASH_FLOW_CLASSES).optional(),
   })
   .refine((v) => v.code.startsWith(LEDGER_CODE_PREFIX[v.type]), {
     message: 'The code must start with the digit for its type (1 assets, 2 liabilities, 3 equity, 4 income, 5 cost of sales, 6 expenses).',
@@ -156,6 +171,7 @@ export const ledgerAccountUpdateSchema = z.object({
   name: requiredText('Name', 120),
   description: optionalText(500),
   isActive: z.boolean(),
+  cashFlowClass: z.enum(CASH_FLOW_CLASSES).optional(),
 });
 export type LedgerAccountUpdateInput = z.input<typeof ledgerAccountUpdateSchema>;
 
@@ -252,8 +268,92 @@ export const ledgerSettingsInputSchema = z.object({
   methodAccounts: z.object(
     Object.fromEntries(PAYMENT_METHODS.map((m) => [m, uuid])) as Record<PaymentMethod, typeof uuid>,
   ),
+  corporateTaxRate: z
+    .union([z.string(), z.number()])
+    .transform((v) => String(v).trim())
+    .refine((v) => /^\d{1,3}(\.\d{1,2})?$/.test(v) && Number(v) <= 100, 'Enter a rate from 0 to 100.')
+    .optional(),
+  financialYearStartMonth: z.coerce.number().int().min(1).max(12).optional(),
 });
 export type LedgerSettingsInput = z.input<typeof ledgerSettingsInputSchema>;
+
+/** Lock the books up to a date (or open them with null). Moving the date back needs a reason. */
+export const ledgerLockSchema = z.object({
+  lockedUntil: isoDate.nullable(),
+  reason: optionalText(300),
+});
+export type LedgerLockInput = z.input<typeof ledgerLockSchema>;
+
+export const JOURNAL_TEMPLATE_SIDES = ['debit', 'credit'] as const;
+export type JournalTemplateSide = (typeof JOURNAL_TEMPLATE_SIDES)[number];
+
+export const journalTemplateInputSchema = z.object({
+  name: requiredText('Name', 120),
+  memo: requiredText('Description', 300),
+  lines: z
+    .array(
+      z.object({
+        accountId: uuid,
+        side: z.enum(JOURNAL_TEMPLATE_SIDES),
+        description: optionalText(300),
+      }),
+    )
+    .min(2, 'A template needs at least two lines.')
+    .max(50, 'Use 50 lines or fewer.')
+    .refine((lines) => lines.some((l) => l.side === 'debit') && lines.some((l) => l.side === 'credit'), {
+      message: 'A template needs at least one debit and one credit line.',
+    }),
+});
+export type JournalTemplateInput = z.input<typeof journalTemplateInputSchema>;
+
+// ── Financial statements ──────────────────────────────────────────────────────
+
+export const STATEMENT_KINDS = ['income_statement', 'financial_position', 'cash_flows'] as const;
+export type StatementKind = (typeof STATEMENT_KINDS)[number];
+export const STATEMENT_TITLES: Record<StatementKind, string> = {
+  income_statement: 'Income Statement',
+  financial_position: 'Statement of Financial Position',
+  cash_flows: 'Statement of Cash Flows',
+};
+
+export const STATEMENT_COMPARISONS = ['none', 'previous', 'last_year'] as const;
+export type StatementComparison = (typeof STATEMENT_COMPARISONS)[number];
+
+export const incomeStatementQuerySchema = z
+  .object({
+    dateFrom: isoDate,
+    dateTo: isoDate,
+    branchId: uuid.optional(),
+    compare: z.enum(STATEMENT_COMPARISONS).default('previous'),
+    /** One column per month of the period instead of a single column. */
+    monthly: booleanQuery,
+    showEmpty: booleanQuery,
+  })
+  .refine((v) => v.dateFrom <= v.dateTo, { message: 'The start date must be on or before the end date.', path: ['dateFrom'] });
+export type IncomeStatementQuery = z.input<typeof incomeStatementQuerySchema>;
+
+export const financialPositionQuerySchema = z.object({
+  asAt: isoDate,
+  /** Compare with the end of the previous financial year. */
+  compare: z.enum(['none', 'year_end']).default('year_end'),
+  showEmpty: booleanQuery,
+});
+export type FinancialPositionQuery = z.input<typeof financialPositionQuerySchema>;
+
+export const cashFlowQuerySchema = z
+  .object({
+    dateFrom: isoDate,
+    dateTo: isoDate,
+    compare: z.enum(STATEMENT_COMPARISONS).default('none'),
+  })
+  .refine((v) => v.dateFrom <= v.dateTo, { message: 'The start date must be on or before the end date.', path: ['dateFrom'] });
+export type CashFlowQuery = z.input<typeof cashFlowQuerySchema>;
+
+export const balanceBreakdownQuerySchema = z.object({
+  account: z.enum(['receivables', 'payables']),
+  asAt: isoDate,
+});
+export type BalanceBreakdownQuery = z.input<typeof balanceBreakdownQuerySchema>;
 
 export const resolveHeldSchema = z.object({
   /** For an entry held for a missing stock cost: the cost of one unit, in cedis. */
@@ -278,6 +378,7 @@ export interface LedgerAccountDto {
   isActive: boolean;
   systemKey: LedgerSystemKey | null;
   description: string | null;
+  cashFlowClass: CashFlowClass;
   /** Posted balance to date, debit positive. */
   balance: string;
   hasEntries: boolean;
@@ -289,6 +390,13 @@ export interface LedgerOptionDto {
   name: string;
   type: LedgerAccountType;
   group: LedgerGroup;
+  systemKey: LedgerSystemKey | null;
+}
+
+/** Clients and suppliers a journal line can name (Receivables and Payables lines). */
+export interface LedgerPartiesDto {
+  clients: { id: string; name: string }[];
+  suppliers: { id: string; name: string }[];
 }
 
 export interface JournalLineDto {
@@ -392,6 +500,116 @@ export interface LedgerSettingsDto {
   booksStartDate: string;
   methodAccounts: Record<PaymentMethod, string>;
   hasOpeningBalances: boolean;
+  /** Nothing can be posted on or before this date; null when the books are open. */
+  lockedUntil: string | null;
+  corporateTaxRate: string;
+  financialYearStartMonth: number;
+}
+
+export interface JournalTemplateLineDto {
+  accountId: string;
+  accountCode: string;
+  accountName: string;
+  side: JournalTemplateSide;
+  description: string | null;
+}
+
+export interface JournalTemplateDto {
+  id: string;
+  key: string | null;
+  name: string;
+  memo: string;
+  lines: JournalTemplateLineDto[];
+}
+
+export interface StatementColumnDto {
+  key: string;
+  label: string;
+  /** The dates behind the column, for opening the General Ledger from an amount. */
+  dateFrom: string | null;
+  dateTo: string | null;
+  /** A difference column, not a period of its own. */
+  isChange?: boolean;
+}
+
+/**
+ * heading: a section title, no amounts. line: an account or a cash flow line.
+ * detail: an account inside a grouped line. subtotal / total: sums. ratio: a percentage.
+ * estimate: a figure that is not in the books (the corporate tax estimate).
+ */
+export type StatementRowKind = 'heading' | 'line' | 'detail' | 'subtotal' | 'total' | 'ratio' | 'estimate';
+
+export interface StatementRowDto {
+  key: string;
+  label: string;
+  kind: StatementRowKind;
+  /** One per column; null where nothing applies. Ratios are percentages. */
+  values: (string | null)[];
+  /** The account an amount opens in the General Ledger. */
+  accountId: string | null;
+  /** Receivables and Payables open a per-client or per-supplier list. */
+  breakdown: 'receivables' | 'payables' | null;
+  /** Something the Account Officer should act on (Opening balance equity not zero). */
+  warning: boolean;
+}
+
+export interface StatementCheckDto {
+  label: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface StatementDto {
+  kind: StatementKind;
+  title: string;
+  /** The period or date, in words. */
+  period: string;
+  branchName: string | null;
+  columns: StatementColumnDto[];
+  rows: StatementRowDto[];
+  checks: StatementCheckDto[];
+  notes: string[];
+  /** Corporate tax not yet posted for the period, estimated at the tax rate. */
+  taxEstimate: { amount: string; dateTo: string; rate: string } | null;
+  /** Cash flows only: profit to operating cash, collapsed under the statement. */
+  reconciliation: StatementRowDto[] | null;
+  generatedAt: string;
+}
+
+export interface BalanceBreakdownDto {
+  account: 'receivables' | 'payables';
+  asAt: string;
+  rows: { id: string | null; name: string; amount: string }[];
+  total: string;
+}
+
+export interface LedgerDashboardDto {
+  financialYear: { dateFrom: string; dateTo: string };
+  yearToDate: {
+    netRevenue: string;
+    grossProfit: string;
+    /** Percent, or null with no revenue. */
+    grossMargin: string | null;
+    operatingExpenses: string;
+    netProfit: string;
+  };
+  cash: { accountId: string; code: string; name: string; balance: string }[];
+  receivables: string;
+  payables: string;
+  inputTax: string;
+  taxPayable: string;
+  months: { month: string; revenue: string; expenses: string; profit: string }[];
+  topExpenses: { accountId: string; name: string; amount: string }[];
+  attention: {
+    held: number;
+    unallocated: number;
+    inTransit: string;
+    openingBalanceEquity: string;
+    drafts: number;
+    lockedUntil: string | null;
+    /** Month ends since the lock date (or the books start) that are not locked yet. */
+    unlockedMonths: number;
+  };
 }
 
 export interface UnallocatedExpenseDto {

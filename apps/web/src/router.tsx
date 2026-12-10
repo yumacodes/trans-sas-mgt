@@ -47,6 +47,11 @@ const GeneralLedgerPage = lazy(() => import('@/pages/ledger/LedgerReportPages').
 const TrialBalancePage = lazy(() => import('@/pages/ledger/LedgerReportPages').then((m) => ({ default: m.TrialBalancePage })));
 const LedgerExceptionsPage = lazy(() => import('@/pages/ledger/LedgerAdminPages').then((m) => ({ default: m.LedgerExceptionsPage })));
 const LedgerSettingsPage = lazy(() => import('@/pages/ledger/LedgerAdminPages').then((m) => ({ default: m.LedgerSettingsPage })));
+const BooksHomePage = lazy(() => import('@/pages/ledger/BooksHomePage'));
+const TemplatesPage = lazy(() => import('@/pages/ledger/TemplatesPage'));
+const IncomeStatementPage = lazy(() => import('@/pages/ledger/StatementPages').then((m) => ({ default: m.IncomeStatementPage })));
+const FinancialPositionPage = lazy(() => import('@/pages/ledger/StatementPages').then((m) => ({ default: m.FinancialPositionPage })));
+const CashFlowsPage = lazy(() => import('@/pages/ledger/StatementPages').then((m) => ({ default: m.CashFlowsPage })));
 const ManualPage = lazy(() => import('@/pages/manual/ManualPage'));
 
 const h = (title: string, section?: string): RouteHandle => ({ title, section });
@@ -178,7 +183,12 @@ export const routes: RouteObject[] = [
         path: 'accounting',
         element: <RequirePermission anyOf={['ledger.use']} />,
         children: [
-          { index: true, element: <Navigate to="journals" replace /> },
+          { index: true, element: <Navigate to="home" replace /> },
+          { path: 'home', element: <BooksHomePage />, handle: h('Books', 'Accounting') },
+          { path: 'income-statement', element: <IncomeStatementPage />, handle: h('Income Statement', 'Accounting') },
+          { path: 'financial-position', element: <FinancialPositionPage />, handle: h('Financial Position', 'Accounting') },
+          { path: 'cash-flows', element: <CashFlowsPage />, handle: h('Cash Flows', 'Accounting') },
+          { path: 'templates', element: <TemplatesPage />, handle: h('Journal Templates', 'Accounting') },
           { path: 'accounts', element: <ChartOfAccountsPage />, handle: h('Chart of Accounts', 'Accounting') },
           { path: 'journals', element: <JournalsPage />, handle: h('Journals', 'Accounting') },
           { path: 'general-ledger', element: <GeneralLedgerPage />, handle: h('General Ledger', 'Accounting') },

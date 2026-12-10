@@ -24,7 +24,7 @@ const FUEL = 'acc-fuel';
 type Line = Record<string, unknown> & { accountId: string; debit: Prisma.Decimal; credit: Prisma.Decimal };
 type Entry = Record<string, unknown> & { id: string; status: string; lines: Line[]; reversedBy?: { id: string } | null };
 
-function fakeTx(opts: { rates?: Record<string, string>; categoryMap?: Record<string, string> } = {}) {
+function fakeTx(opts: { rates?: Record<string, string>; categoryMap?: Record<string, string>; lockedUntil?: string } = {}) {
   const entries: Entry[] = [];
   let id = 0;
   const tx = {
@@ -34,6 +34,7 @@ function fakeTx(opts: { rates?: Record<string, string>; categoryMap?: Record<str
         booksStartDate: new Date('2026-01-01'),
         methodAccounts: { cash: PETTY, bank_transfer: GCB, cheque: GCB, card: GCB, mobile_money: 'acc-momo', other: GCB },
         expenseCategoryAccounts: opts.categoryMap ?? {},
+        lockedUntil: opts.lockedUntil ? new Date(opts.lockedUntil) : null,
       }),
     },
     ledgerAccount: {
@@ -246,5 +247,42 @@ describe('automatic ledger postings', () => {
       D('1.5'),
     );
     expect(sum(lines as unknown as Line[], 'debit')).toBe(sum(lines as unknown as Line[], 'credit'));
+  });
+});
+
+describe('the lock date', () => {
+  it('posts a record dated in a locked period on the first open day, saying so', async () => {
+    const tx = fakeTx({ lockedUntil: '2026-03-31' });
+    const entry = (await posting.postSale(asTx(tx), SALE, 'u-1')) as unknown as Entry & { date: Date; memo: string };
+    expect(entry.status).toBe('posted');
+    expect(entry.date.toISOString().slice(0, 10)).toBe('2026-04-01');
+    expect(entry.memo).toMatch(/dated 2026-03-02, posted after the lock date/);
+  });
+
+  it('leaves a record after the lock date on its own date', async () => {
+    const tx = fakeTx({ lockedUntil: '2026-02-28' });
+    const entry = (await posting.postSale(asTx(tx), SALE, 'u-1')) as unknown as Entry & { date: Date; memo: string };
+    expect(entry.date.toISOString().slice(0, 10)).toBe('2026-03-02');
+    expect(entry.memo).not.toMatch(/lock date/);
+  });
+
+  it('moves a reversal out of a locked period too', async () => {
+    const tx = fakeTx();
+    await posting.postSale(asTx(tx), SALE, 'u-1');
+    const locked = fakeTx({ lockedUntil: '2026-04-30' });
+    locked.entries.push(...tx.entries);
+    await posting.reverseFromSource(asTx(locked), {
+      source: 'sale', sourceType: 'sale', sourceId: SALE.id, date: new Date('2026-04-10'), reason: 'Cancelled',
+    });
+    // The fakes number entries from 1 each, so find the reversal by what it reverses.
+    const reversal = locked.entries.find((e) => e.reversesId) as unknown as Entry & { date: Date; memo: string };
+    expect(reversal.date.toISOString().slice(0, 10)).toBe('2026-05-01');
+    expect(reversal.memo).toMatch(/dated 2026-04-10/);
+  });
+
+  it('works out the first open day across a month end', () => {
+    expect(posting.accountingDate(new Date('2026-01-31'), new Date('2026-01-31')).date.toISOString().slice(0, 10)).toBe('2026-02-01');
+    expect(posting.accountingDate(new Date('2026-02-01'), new Date('2026-01-31')).moved).toBe(false);
+    expect(posting.accountingDate(new Date('2026-02-01'), null).moved).toBe(false);
   });
 });

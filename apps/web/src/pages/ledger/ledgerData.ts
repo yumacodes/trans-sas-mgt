@@ -1,6 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
 import type {
   FxRateDto,
+  JournalTemplateDto,
+  LedgerDashboardDto,
   LedgerAccountDto,
   LedgerExceptionsDto,
   LedgerOptionDto,
@@ -44,6 +46,21 @@ export function useLedgerExceptions() {
   return useQuery({
     queryKey: [...qk.ledger, 'exceptions'],
     queryFn: ({ signal }) => api.get<LedgerExceptionsDto>('/ledger/exceptions', undefined, signal),
+  });
+}
+
+export function useJournalTemplates() {
+  return useQuery({
+    queryKey: [...qk.ledger, 'templates'],
+    queryFn: ({ signal }) => api.get<JournalTemplateDto[]>('/ledger/templates', undefined, signal),
+    staleTime: 60_000,
+  });
+}
+
+export function useLedgerDashboard() {
+  return useQuery({
+    queryKey: [...qk.ledger, 'dashboard'],
+    queryFn: ({ signal }) => api.get<LedgerDashboardDto>('/ledger/dashboard', undefined, signal),
   });
 }
 

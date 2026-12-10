@@ -56,8 +56,28 @@ export async function ledgerSettings(tx: Tx) {
     booksStartDate: row.booksStartDate,
     methodAccounts: row.methodAccounts as Record<PaymentMethod, string>,
     expenseCategoryAccounts: (row.expenseCategoryAccounts ?? {}) as Record<string, string>,
+    lockedUntil: row.lockedUntil ?? null,
+    corporateTaxRate: new Prisma.Decimal(row.corporateTaxRate ?? 25),
+    financialYearStartMonth: row.financialYearStartMonth ?? 1,
   };
 }
+
+const dayOf = (date: Date) => date.toISOString().slice(0, 10);
+
+/**
+ * The date an entry goes into the books on. Nothing can be posted on or before the lock
+ * date, so a record dated in a locked period is posted on the first open day; the business
+ * record keeps its own date and the memo says what it was.
+ */
+export function accountingDate(date: Date, lockedUntil: Date | null | undefined): { date: Date; moved: boolean } {
+  if (!lockedUntil || dayOf(date) > dayOf(lockedUntil)) return { date, moved: false };
+  const next = new Date(`${dayOf(lockedUntil)}T00:00:00Z`);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return { date: next, moved: true };
+}
+
+/** Memo for an entry moved out of a locked period. */
+export const movedMemo = (memo: string, original: Date) => `${memo} (dated ${dayOf(original)}, posted after the lock date)`;
 
 /** Cedis for one unit of the currency on the date, or null when none is recorded. */
 export async function rateFor(tx: Tx, currency: string, date: Date): Promise<Prisma.Decimal | null> {
@@ -104,6 +124,7 @@ export async function postToLedger(tx: Tx, input: PostingInput) {
   const key = { source: input.source, sourceType: input.sourceType, sourceId: input.sourceId };
   const existing = await tx.journalEntry.findFirst({ where: key });
   if (existing) return existing;
+  const posting = accountingDate(input.date, settings.lockedUntil);
 
   const keys = [...new Set(input.lines.map((l) => l.account).filter((a): a is LedgerSystemKey => typeof a === 'string'))];
   const accounts = await systemAccounts(tx, keys);
@@ -129,9 +150,9 @@ export async function postToLedger(tx: Tx, input: PostingInput) {
 
   const entry = await tx.journalEntry.create({
     data: {
-      number: await nextDocumentNumber(tx, 'journal', { date: input.date }),
-      date: input.date,
-      memo: input.memo.slice(0, 300),
+      number: await nextDocumentNumber(tx, 'journal', { date: posting.date }),
+      date: posting.date,
+      memo: (posting.moved ? movedMemo(input.memo, input.date) : input.memo).slice(0, 300),
       reference: input.reference ?? null,
       ...key,
       // Written as a draft and posted once its lines exist: lines can't be added to a posted entry.
@@ -178,12 +199,15 @@ export async function reverseEntry(
   { date, reason, actorId }: { date: Date; reason: string; actorId?: string | null },
 ) {
   if (entry.reversedBy) return null;
+  // Never dated before the entry it reverses, nor in a locked period.
+  const wanted = date < entry.date ? entry.date : date;
+  const posting = accountingDate(wanted, (await ledgerSettings(tx))?.lockedUntil);
+  const memo = `Reversal of ${entry.number}: ${reason}`;
   const reversal = await tx.journalEntry.create({
     data: {
-      number: await nextDocumentNumber(tx, 'journal', { date }),
-      // Never dated before the entry it reverses.
-      date: date < entry.date ? entry.date : date,
-      memo: `Reversal of ${entry.number}: ${reason}`.slice(0, 300),
+      number: await nextDocumentNumber(tx, 'journal', { date: posting.date }),
+      date: posting.date,
+      memo: (posting.moved ? movedMemo(memo, wanted) : memo).slice(0, 300),
       reference: entry.reference,
       source: 'reversal',
       sourceType: 'journal',

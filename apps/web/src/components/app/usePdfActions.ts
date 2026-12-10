@@ -14,6 +14,7 @@ const OWNER_BY_BASE: Record<string, AttachmentOwnerType> = {
   '/payments': 'payment',
   '/purchases': 'purchase',
   '/expenses': 'expense',
+  '/ledger/journals': 'journal',
 };
 
 /**

@@ -1,7 +1,7 @@
 import { Router, type NextFunction, type Request, type Response } from 'express';
 import multer from 'multer';
 import { z } from 'zod';
-import { ATTACHMENT_MAX_BYTES, ATTACHMENT_OWNER_TYPES, uuid, type AttachmentDto, type AttachmentOwnerType, type Permission } from '@tsm/shared';
+import { ATTACHMENT_MAX_BYTES, ATTACHMENT_OWNER_TYPES, canUseLedger, uuid, type AttachmentDto, type AttachmentOwnerType, type Permission } from '@tsm/shared';
 import { can, getAuth, type AuthContext } from '../middleware/auth';
 import { AppError, forbidden, notFound } from '../lib/errors';
 import { prisma } from '../lib/prisma';
@@ -32,6 +32,8 @@ const OWNERS: Record<AttachmentOwnerType, Owner> = {
   expense: { read: 'expenses.read', manage: 'expenses.manage', branchOf: (id) => prisma.expense.findUnique({ where: { id }, select: { branchId: true } }) },
   client: { read: 'clients.read', manage: 'clients.update', branchOf: (id) => prisma.client.findUnique({ where: { id }, select: { branchId: true } }) },
   supplier: { read: 'purchases.read', manage: 'purchases.manage', branchOf: async (id) => ((await prisma.supplier.count({ where: { id } })) ? { branchId: null } : null) },
+  // The books: the Account Officer only (checked again below, so administrators are refused).
+  journal: { read: 'ledger.use', manage: 'ledger.use', branchOf: async (id) => ((await prisma.journalEntry.count({ where: { id } })) ? { branchId: null } : null) },
 };
 
 const ownerQuery = z.object({ ownerType: z.enum(ATTACHMENT_OWNER_TYPES), ownerId: uuid });
@@ -40,6 +42,7 @@ const ownerQuery = z.object({ ownerType: z.enum(ATTACHMENT_OWNER_TYPES), ownerId
 async function checkOwner(ctx: AuthContext, ownerType: AttachmentOwnerType, ownerId: string, manage: boolean) {
   const owner = OWNERS[ownerType];
   if (!can(ctx, owner.read) || (manage && !can(ctx, owner.manage))) throw forbidden();
+  if (ownerType === 'journal' && !canUseLedger(ctx.permissions)) throw forbidden();
   const row = await owner.branchOf(ownerId);
   if (!row || !canAccessBranch(ctx, row.branchId)) throw notFound('The record');
 }

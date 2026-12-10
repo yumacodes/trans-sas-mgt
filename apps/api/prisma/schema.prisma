@@ -1555,6 +1555,9 @@ model LedgerAccount {
   isActive    Boolean           @default(true)
   systemKey   String?           @unique
   description String?
+  /// operating, investing or financing: where cash paid or received against this
+  /// account is shown in the Statement of Cash Flows.
+  cashFlowClass String          @default("operating")
   createdAt   DateTime          @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime          @updatedAt @db.Timestamptz(6)
 
@@ -1652,7 +1655,28 @@ model LedgerSettings {
   /// Expense category (lower case) → expense account, set when the Account Officer
   /// reclassifies a category from Exceptions.
   expenseCategoryAccounts Json     @default("{}")
+  /// Nothing can be posted on or before this date (enforced by a trigger). Empty: open.
+  lockedUntil             DateTime? @db.Date
+  /// Corporate tax rate (percent) used to estimate tax on the Income Statement.
+  corporateTaxRate        Decimal  @default(25) @db.Decimal(5, 2)
+  /// First month of the financial year, 1-12.
+  financialYearStartMonth Int      @default(1)
   updatedAt               DateTime @updatedAt @db.Timestamptz(6)
 
   @@map("ledger_settings")
+}
+
+/// Ready-made journal lines the Account Officer starts a journal from; only amounts are typed.
+model JournalTemplate {
+  id          String   @id @default(uuid()) @db.Uuid
+  /// Set on templates the app links to (e.g. "tax_provision" from the Income Statement).
+  key         String?  @unique
+  name        String   @unique
+  memo        String
+  /// [{ accountId, side: "debit" | "credit", description? }]
+  lines       Json
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @db.Timestamptz(6)
+
+  @@map("journal_templates")
 }

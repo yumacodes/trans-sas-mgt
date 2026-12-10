@@ -12,6 +12,7 @@ import {
   type PaymentMethod,
   type UnallocatedExpenseDto,
 } from '@tsm/shared';
+import { ConfirmDialog } from '@/components/app/dialogs';
 import { useOperation } from '@/components/app/OperationFeedback';
 import { PageHeader } from '@/components/app/PageHeader';
 import { EmptyState, ErrorState } from '@/components/app/States';
@@ -26,6 +27,8 @@ import { formatDate, todayIso } from '@/lib/format';
 import { qk } from '@/lib/queryKeys';
 import { LedgerTable } from './LedgerTable';
 import { accountLabel, ghs, useFxRates, useLedgerAccountOptions, useLedgerExceptions, useLedgerSettings } from './ledgerData';
+
+const MONTH_NAMES = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
 
 function useRunAndRefresh() {
   const queryClient = useQueryClient();
@@ -210,12 +213,23 @@ export function LedgerSettingsPage() {
 
   const [start, setStart] = useState('');
   const [methods, setMethods] = useState<Record<PaymentMethod, string> | null>(null);
+  const [taxRate, setTaxRate] = useState('');
+  const [yearStart, setYearStart] = useState(1);
+  const [lock, setLock] = useState('');
+  const [lockReason, setLockReason] = useState('');
+  const [confirmLock, setConfirmLock] = useState(false);
   useEffect(() => {
     if (settings.data) {
       setStart(settings.data.booksStartDate);
       setMethods(settings.data.methodAccounts);
+      setTaxRate(String(Number(settings.data.corporateTaxRate)));
+      setYearStart(settings.data.financialYearStartMonth);
+      setLock(settings.data.lockedUntil ?? '');
+      setLockReason('');
     }
   }, [settings.data]);
+  const lockedUntil = settings.data?.lockedUntil ?? null;
+  const reopening = Boolean(lockedUntil && (!lock || lock < lockedUntil));
 
   const [rate, setRate] = useState<{ currency: LedgerForeignCurrency; date: string; rate: string }>({
     currency: (LEDGER_FOREIGN_CURRENCIES as readonly string[]).includes(params.get('currency') ?? '')
@@ -256,6 +270,22 @@ export function LedgerSettingsPage() {
                   )}
                 </span>
               </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="year-start">Financial year starts in</Label>
+                <NativeSelect id="year-start" value={yearStart} onChange={(e) => setYearStart(Number(e.target.value))}>
+                  {MONTH_NAMES.map((name, i) => (
+                    <option key={name} value={i + 1}>
+                      {name}
+                    </option>
+                  ))}
+                </NativeSelect>
+                <span className="text-xs text-ink-muted">Profit for the year runs from here; earlier years roll into Retained earnings.</span>
+              </div>
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="tax-rate">Corporate tax rate (%)</Label>
+                <Input id="tax-rate" inputMode="decimal" className="w-28 text-right" value={taxRate} onChange={(e) => setTaxRate(e.target.value)} />
+                <span className="text-xs text-ink-muted">Used only to estimate tax on the Income Statement until a provision is posted.</span>
+              </div>
               {PAYMENT_METHODS.map((m) => (
                 <div key={m} className="flex flex-col gap-1">
                   <Label htmlFor={`method-${m}`}>{PAYMENT_METHOD_LABELS[m]} goes to</Label>
@@ -270,10 +300,70 @@ export function LedgerSettingsPage() {
               ))}
             </div>
             <div className="flex justify-end border-t border-border/70 px-5 py-3">
-              <Button onClick={() => void act(() => api.put('/ledger/settings', { booksStartDate: start, methodAccounts: methods }), 'Settings saved')}>
+              <Button
+                onClick={() =>
+                  void act(
+                    () =>
+                      api.put('/ledger/settings', {
+                        booksStartDate: start,
+                        methodAccounts: methods,
+                        corporateTaxRate: taxRate,
+                        financialYearStartMonth: yearStart,
+                      }),
+                    'Settings saved',
+                  )
+                }
+              >
                 Save settings
               </Button>
             </div>
+          </Section>
+          <Section
+            title="Lock date"
+            description="Once a period is finished and its statements issued, lock it: nothing can then be posted on or before the date. A sale or payment recorded later for a locked date goes into the books on the first open day."
+          >
+            <div className="flex flex-wrap items-end gap-3 px-5 py-4">
+              <div className="flex flex-col gap-1">
+                <Label htmlFor="lock-date">Books locked up to</Label>
+                <Input id="lock-date" type="date" value={lock} max={todayIso()} onChange={(e) => setLock(e.target.value)} />
+              </div>
+              {reopening && (
+                <div className="flex min-w-[260px] flex-1 flex-col gap-1">
+                  <Label htmlFor="lock-reason">Why is the period being reopened?</Label>
+                  <Input id="lock-reason" value={lockReason} onChange={(e) => setLockReason(e.target.value)} />
+                </div>
+              )}
+              {lockedUntil && (
+                <Button variant="secondary" onClick={() => setLock('')}>
+                  Unlock all
+                </Button>
+              )}
+              <Button disabled={lock === (lockedUntil ?? '') || (reopening && !lockReason.trim())} onClick={() => setConfirmLock(true)}>
+                {reopening ? 'Reopen' : 'Lock'}
+              </Button>
+            </div>
+            <p className="border-t border-border/70 px-5 py-3 text-xs text-ink-muted">
+              {lockedUntil ? `The books are locked up to ${formatDate(lockedUntil)}.` : 'No period is locked.'} Every change is kept in the audit log.
+            </p>
+            <ConfirmDialog
+              open={confirmLock}
+              onOpenChange={setConfirmLock}
+              title={reopening ? 'Reopen a locked period?' : `Lock the books up to ${lock ? formatDate(lock) : ''}?`}
+              description={
+                reopening
+                  ? 'Entries can then be posted again on dates that were locked, which can change statements already issued.'
+                  : 'Nothing can then be posted on or before this date, by anyone. You can reopen it later, with a reason.'
+              }
+              confirmLabel={reopening ? 'Reopen' : 'Lock'}
+              destructive={reopening}
+              onConfirm={async () => {
+                const done = await act(
+                  () => api.put('/ledger/settings/lock', { lockedUntil: lock || null, reason: lockReason || undefined }),
+                  reopening ? 'Period reopened' : 'Books locked',
+                );
+                if (done.ok) setConfirmLock(false);
+              }}
+            />
           </Section>
           <Section
             title="Exchange rates"

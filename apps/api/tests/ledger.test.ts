@@ -84,6 +84,27 @@ describe('who keeps the books', () => {
     expect(res.status).toBe(403);
   });
 
+  it.each([
+    '/api/v1/ledger/statements/income-statement?dateFrom=2026-01-01&dateTo=2026-03-31',
+    '/api/v1/ledger/statements/financial-position?asAt=2026-03-31',
+    '/api/v1/ledger/statements/cash-flows/pdf?dateFrom=2026-01-01&dateTo=2026-03-31',
+    '/api/v1/ledger/dashboard',
+    '/api/v1/ledger/templates',
+    '/api/v1/ledger/trial-balance/pdf',
+  ])('refuses an administrator the statements and books pages: %s', async (path) => {
+    signIn(ALL_PERMISSIONS);
+    const res = await request(app).get(path).set('Authorization', await auth());
+    expect(res.status).toBe(403);
+  });
+
+  it('refuses an administrator the files on a journal', async () => {
+    signIn(ALL_PERMISSIONS);
+    const res = await request(app)
+      .get('/api/v1/attachments?ownerType=journal&ownerId=00000000-0000-4000-8000-000000000101')
+      .set('Authorization', await auth());
+    expect(res.status).toBe(403);
+  });
+
   it('refuses everyone else', async () => {
     signIn(['sales.view']);
     const res = await request(app).get('/api/v1/ledger/accounts').set('Authorization', await auth());

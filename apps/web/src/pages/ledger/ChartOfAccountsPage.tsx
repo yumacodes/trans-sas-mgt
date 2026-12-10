@@ -5,6 +5,8 @@ import { Link } from 'react-router';
 import { Plus } from 'lucide-react';
 import type { z } from 'zod';
 import {
+  CASH_FLOW_CLASSES,
+  CASH_FLOW_CLASS_LABELS,
   LEDGER_ACCOUNT_TYPE_LABELS,
   LEDGER_ACCOUNT_TYPES,
   LEDGER_CODE_PREFIX,
@@ -215,7 +217,12 @@ function NewAccountDialog({ open, onOpenChange }: { open: boolean; onOpenChange:
 function EditAccountDialog({ open, onOpenChange, account }: { open: boolean; onOpenChange: (open: boolean) => void; account: LedgerAccountDto }) {
   const queryClient = useQueryClient();
   const { run } = useOperation();
-  const values = (a: LedgerAccountDto): LedgerAccountUpdateInput => ({ name: a.name, description: a.description ?? '', isActive: a.isActive });
+  const values = (a: LedgerAccountDto): LedgerAccountUpdateInput => ({
+    name: a.name,
+    description: a.description ?? '',
+    isActive: a.isActive,
+    cashFlowClass: a.cashFlowClass,
+  });
   const form = useForm<LedgerAccountUpdateInput, unknown, z.output<typeof ledgerAccountUpdateSchema>>({
     resolver: zodForm(ledgerAccountUpdateSchema),
     defaultValues: values(account),
@@ -254,6 +261,22 @@ function EditAccountDialog({ open, onOpenChange, account }: { open: boolean; onO
             <Field label="Description" error={errors.description?.message} className="sm:col-span-2">
               <Textarea rows={2} {...form.register('description')} />
             </Field>
+            {account.group !== 'bank_cash' && (
+              <Field
+                label="In the Statement of Cash Flows"
+                error={errors.cashFlowClass?.message}
+                className="sm:col-span-2"
+                hint="Where money paid or received against this account is shown."
+              >
+                <NativeSelect {...form.register('cashFlowClass')}>
+                  {CASH_FLOW_CLASSES.map((c) => (
+                    <option key={c} value={c}>
+                      {CASH_FLOW_CLASS_LABELS[c]}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Field>
+            )}
             <label className="inline-flex items-center gap-2 text-sm text-ink sm:col-span-2">
               <Switch
                 checked={form.watch('isActive')}

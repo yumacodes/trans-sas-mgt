@@ -2,8 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useFieldArray, useForm } from 'react-hook-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ColumnDef } from '@tanstack/react-table';
-import { Link } from 'react-router';
-import { BookOpenCheck, CheckCircle2, Pencil, Plus, Trash2, Undo2, X } from 'lucide-react';
+import { Link, useSearchParams } from 'react-router';
+import { BookOpenCheck, CheckCircle2, Download, Pencil, Plus, Printer, Trash2, Undo2, X } from 'lucide-react';
 import type { z } from 'zod';
 import {
   JOURNAL_HELD_REASON_LABELS,
@@ -16,7 +16,11 @@ import {
   type JournalEntryDto,
   type JournalInput,
   type JournalStatus,
+  type JournalTemplateDto,
+  type LedgerPartiesDto,
 } from '@tsm/shared';
+import { AttachmentsPanel } from '@/components/app/AttachmentsPanel';
+import { usePdfActions } from '@/components/app/usePdfActions';
 import { CellLink, DataTable, FilterSelect } from '@/components/app/DataTable';
 import { ConfirmDialog, FormDialog, ReasonDialog } from '@/components/app/dialogs';
 import { Field, FormGrid } from '@/components/app/form';
@@ -36,7 +40,7 @@ import { useBranchOptions, useListQuery } from '@/lib/queries';
 import { qk } from '@/lib/queryKeys';
 import { zodForm } from '@/lib/zodForm';
 import { LedgerTable } from './LedgerTable';
-import { accountLabel, amountOrBlank, ghs, useLedgerAccountOptions, useLedgerSettings } from './ledgerData';
+import { accountLabel, amountOrBlank, ghs, useJournalTemplates, useLedgerAccountOptions, useLedgerSettings } from './ledgerData';
 
 const STATUS_TONE: Record<JournalStatus, 'neutral' | 'warning' | 'success'> = { draft: 'neutral', held: 'warning', posted: 'success' };
 
@@ -53,7 +57,30 @@ export default function JournalsPage() {
   const state = useTableState(['source', 'status', 'dateFrom', 'dateTo'], { sort: 'date:desc' });
   const result = useListQuery<JournalEntryDto>([...qk.ledger, 'journals'], '/ledger/journals', state.query);
   const [viewId, setViewId, closeView] = useOpenParam();
-  const [form, setForm] = useState<{ open: boolean; entry: JournalEntryDto | null; opening: boolean }>({ open: false, entry: null, opening: false });
+  const [form, setForm] = useState<{ open: boolean; entry: JournalEntryDto | null; opening: boolean; preset?: TemplatePreset }>({
+    open: false,
+    entry: null,
+    opening: false,
+  });
+  // A link such as the Income Statement's "Post the tax provision" opens a prefilled journal.
+  const [params, setParams] = useSearchParams();
+  const templates = useJournalTemplates();
+  useEffect(() => {
+    const key = params.get('template');
+    if (!key || !templates.data) return;
+    const template = templates.data.find((t) => t.key === key || t.id === key);
+    if (template) {
+      setForm({ open: true, entry: null, opening: false, preset: { template, amount: params.get('amount') ?? '', date: params.get('date') ?? '' } });
+    }
+    setParams(
+      (prev) => {
+        const next = new URLSearchParams(prev);
+        for (const k of ['template', 'amount', 'date']) next.delete(k);
+        return next;
+      },
+      { replace: true },
+    );
+  }, [params, setParams, templates.data]);
 
   const columns: ColumnDef<JournalEntryDto>[] = [
     {
@@ -133,7 +160,8 @@ export default function JournalsPage() {
         open={form.open}
         entry={form.entry}
         opening={form.opening}
-        onOpenChange={(open) => setForm((f) => ({ ...f, open }))}
+        preset={form.preset}
+        onOpenChange={(open) => setForm((f) => ({ ...f, open, ...(open ? {} : { preset: undefined }) }))}
         onSaved={(e) => setViewId(e.id)}
       />
     </>
@@ -153,6 +181,7 @@ function JournalView({
 }) {
   const queryClient = useQueryClient();
   const { run } = useOperation();
+  const pdf = usePdfActions('/ledger/journals');
   const [confirm, setConfirm] = useState<'post' | 'delete' | 'reverse' | null>(null);
   const query = useQuery({
     queryKey: [...qk.ledger, 'journal', id],
@@ -212,6 +241,12 @@ function JournalView({
                   <Undo2 aria-hidden /> Reverse
                 </Button>
               )}
+              <Button variant="secondary" onClick={() => void pdf.print(e)} disabled={pdf.isBusy('print', e.id)}>
+                <Printer aria-hidden /> Print
+              </Button>
+              <Button variant="secondary" onClick={() => void pdf.download(e)} disabled={pdf.isBusy('download', e.id)}>
+                <Download aria-hidden /> PDF
+              </Button>
               {e.sourcePath && (
                 <Button variant="secondary" asChild>
                   <Link to={e.sourcePath}>
@@ -272,6 +307,11 @@ function JournalView({
                       />
                     </div>
                   ),
+                },
+                {
+                  value: 'files',
+                  label: 'Files',
+                  content: <AttachmentsPanel ownerType="journal" ownerId={e.id} canManage />,
                 },
                 {
                   value: 'details',
@@ -357,19 +397,46 @@ function JournalView({
 }
 
 type FormOutput = z.output<typeof journalInputSchema>;
-const blankLine = () => ({ accountId: '', debit: '', credit: '', description: '', branchId: '' });
+const blankLine = () => ({ accountId: '', debit: '', credit: '', description: '', branchId: '', clientId: '', supplierId: '' });
+
+/** A template to start a new journal from, with an amount for each line when one is known. */
+export interface TemplatePreset {
+  template: JournalTemplateDto;
+  amount?: string;
+  date?: string;
+}
+
+const linesFromTemplate = (template: JournalTemplateDto, amount = '') =>
+  template.lines.map((l) => ({
+    ...blankLine(),
+    accountId: l.accountId,
+    description: l.description ?? '',
+    // One amount fits only a two-line template; longer ones are typed line by line.
+    debit: l.side === 'debit' && template.lines.length === 2 ? amount : '',
+    credit: l.side === 'credit' && template.lines.length === 2 ? amount : '',
+  }));
+
+function useParties() {
+  return useQuery({
+    queryKey: [...qk.ledger, 'parties'],
+    queryFn: ({ signal }) => api.get<LedgerPartiesDto>('/ledger/parties', undefined, signal),
+    staleTime: 5 * 60_000,
+  });
+}
 
 function JournalFormDialog({
   open,
   onOpenChange,
   entry,
   opening,
+  preset,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   entry: JournalEntryDto | null;
   opening: boolean;
+  preset?: TemplatePreset;
   onSaved: (entry: JournalEntryDto) => void;
 }) {
   const queryClient = useQueryClient();
@@ -377,6 +444,9 @@ function JournalFormDialog({
   const accounts = useLedgerAccountOptions();
   const branches = useBranchOptions();
   const settings = useLedgerSettings();
+  const templates = useJournalTemplates();
+  const parties = useParties();
+  const keyOf = useMemo(() => new Map((accounts.data ?? []).map((a) => [a.id, a.systemKey])), [accounts.data]);
 
   const initial = useMemo((): JournalInput => {
     if (entry) {
@@ -391,7 +461,18 @@ function JournalFormDialog({
           credit: Number(l.credit) ? l.credit : '',
           description: l.description ?? '',
           branchId: l.branchId ?? '',
+          clientId: l.clientId ?? '',
+          supplierId: l.supplierId ?? '',
         })),
+      };
+    }
+    if (preset) {
+      return {
+        date: preset.date || todayIso(),
+        memo: preset.template.memo,
+        reference: '',
+        openingBalance: false,
+        lines: linesFromTemplate(preset.template, preset.amount),
       };
     }
     return {
@@ -401,7 +482,7 @@ function JournalFormDialog({
       openingBalance: opening,
       lines: [blankLine(), blankLine()],
     };
-  }, [entry, opening, settings.data?.booksStartDate]);
+  }, [entry, opening, preset, settings.data?.booksStartDate]);
 
   const form = useForm<JournalInput, unknown, FormOutput>({ resolver: zodForm(journalInputSchema), defaultValues: initial });
   const lines = useFieldArray({ control: form.control, name: 'lines' });
@@ -419,7 +500,19 @@ function JournalFormDialog({
   const difference = totals.debit.minus(totals.credit);
 
   const onSubmit = form.handleSubmit(async (values) => {
-    const body = { ...values, lines: values.lines.map((l) => ({ ...l, branchId: l.branchId || null })) };
+    const body = {
+      ...values,
+      lines: values.lines.map((l) => {
+        // Only Receivables lines name a client, and only Payables lines a supplier.
+        const key = keyOf.get(l.accountId);
+        return {
+          ...l,
+          branchId: l.branchId || null,
+          clientId: key === 'receivables' ? l.clientId || null : null,
+          supplierId: key === 'payables' ? l.supplierId || null : null,
+        };
+      }),
+    };
     try {
       const saved = await run(
         () => (entry ? api.put<JournalEntryDto>(`/ledger/journals/${entry.id}`, body) : api.post<JournalEntryDto>('/ledger/journals', body)),
@@ -452,6 +545,26 @@ function JournalFormDialog({
       <form onSubmit={onSubmit} noValidate className="flex min-h-0 flex-1 flex-col">
         <DialogBody>
           <FormGrid>
+            {!entry && !isOpening && (
+              <Field label="Start from a template" hint="Fills in the accounts; you type the amounts." className="sm:col-span-2">
+                <NativeSelect
+                  defaultValue=""
+                  onChange={(e) => {
+                    const template = templates.data?.find((t) => t.id === e.target.value);
+                    if (!template) return;
+                    form.setValue('memo', template.memo, { shouldDirty: true });
+                    lines.replace(linesFromTemplate(template));
+                  }}
+                >
+                  <option value="">No template</option>
+                  {(templates.data ?? []).map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.name}
+                    </option>
+                  ))}
+                </NativeSelect>
+              </Field>
+            )}
             <Field label="Date" error={errors.date?.message} required>
               <Input type="date" readOnly={isOpening} {...form.register('date')} />
             </Field>
@@ -465,7 +578,7 @@ function JournalFormDialog({
           <div className="mt-5 space-y-2">
             <div className="hidden grid-cols-[minmax(0,2.2fr)_minmax(0,1.4fr)_minmax(0,1fr)_7rem_7rem_2.25rem] gap-2 px-1 text-[11px] font-medium uppercase tracking-[0.09em] text-ink-subtle md:grid">
               <span>Account</span>
-              <span>Line note</span>
+              <span>Note, client or supplier</span>
               <span>Branch</span>
               <span className="text-right">Debit</span>
               <span className="text-right">Credit</span>
@@ -486,7 +599,27 @@ function JournalFormDialog({
                     </NativeSelect>
                     {err?.accountId && <p className="mt-1 text-xs text-danger">{err.accountId.message}</p>}
                   </div>
-                  <Input aria-label={`Line ${i + 1} note`} className="col-span-2 md:col-span-1" {...form.register(`lines.${i}.description`)} />
+                  {keyOf.get(watched[i]?.accountId ?? '') === 'receivables' ? (
+                    <NativeSelect aria-label={`Line ${i + 1} client`} className="col-span-2 md:col-span-1" {...form.register(`lines.${i}.clientId`)}>
+                      <option value="">Which client?</option>
+                      {(parties.data?.clients ?? []).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  ) : keyOf.get(watched[i]?.accountId ?? '') === 'payables' ? (
+                    <NativeSelect aria-label={`Line ${i + 1} supplier`} className="col-span-2 md:col-span-1" {...form.register(`lines.${i}.supplierId`)}>
+                      <option value="">Which supplier?</option>
+                      {(parties.data?.suppliers ?? []).map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </NativeSelect>
+                  ) : (
+                    <Input aria-label={`Line ${i + 1} note`} className="col-span-2 md:col-span-1" {...form.register(`lines.${i}.description`)} />
+                  )}
                   <NativeSelect aria-label={`Line ${i + 1} branch`} className="col-span-2 md:col-span-1" {...form.register(`lines.${i}.branchId`)}>
                     <option value="">No branch</option>
                     {(branches.data ?? []).map((b) => (

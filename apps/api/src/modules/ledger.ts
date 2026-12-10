@@ -1,11 +1,17 @@
-import { Router } from 'express';
+import { Router, type Response } from 'express';
 import { Prisma } from '@prisma/client';
 import {
   DEBIT_NORMAL_TYPES,
+  JOURNAL_SOURCE_LABELS,
+  LEDGER_ACCOUNT_TYPE_LABELS,
+  LEDGER_ACCOUNT_TYPES,
   LEDGER_BASE_CURRENCY,
   PAYMENT_METHODS,
   canUseLedger,
+  defaultCashFlowClass,
   fxRateInputSchema,
+  journalTemplateInputSchema,
+  ledgerLockSchema,
   generalLedgerQuerySchema,
   journalInputSchema,
   journalListQuerySchema,
@@ -17,14 +23,17 @@ import {
   resolveHeldSchema,
   trialBalanceQuerySchema,
   uuid,
+  type CashFlowClass,
   type FxRateDto,
   type GeneralLedgerDto,
+  type JournalTemplateDto,
   type JournalEntryDto,
   type LedgerAccountDto,
   type LedgerAccountType,
   type LedgerExceptionsDto,
   type LedgerGroup,
   type LedgerOptionDto,
+  type LedgerPartiesDto,
   type LedgerSettingsDto,
   type LedgerSystemKey,
   type TrialBalanceDto,
@@ -39,7 +48,11 @@ import { dateFromIso, decimalString, iso, isoDateOnly, optionalIso } from '../li
 import { parse } from '../lib/validate';
 import { actorFrom, recordAudit } from '../services/audit';
 import { nextDocumentNumber } from '../services/document-numbers';
-import { categoryKey, convertLines, ledgerSettings, rateFor, reverseEntry } from '../services/ledger-posting';
+import { accountingDate, categoryKey, convertLines, ledgerSettings, movedMemo, rateFor, reverseEntry } from '../services/ledger-posting';
+import { pdfCompany } from '../services/pdf-company';
+import { printAmount, renderLedgerPdf, type LedgerPrintable } from '../services/ledger-pdf';
+import { longDate } from '../services/ledger-statements';
+import { ledgerReportsRouter } from './ledger-reports';
 
 /**
  * The general ledger: chart of accounts, journals, general ledger, trial balance and the
@@ -75,8 +88,15 @@ async function postedBalances(db: Db, where: Prisma.Sql = Prisma.empty) {
   return new Map(rows.map((r) => [r.accountId, { debit: D(r.debit), credit: D(r.credit) }]));
 }
 
-function optionDto(a: { id: string; code: string; name: string; type: string; group: string }): LedgerOptionDto {
-  return { id: a.id, code: a.code, name: a.name, type: a.type as LedgerAccountType, group: a.group as LedgerGroup };
+function optionDto(a: { id: string; code: string; name: string; type: string; group: string; systemKey: string | null }): LedgerOptionDto {
+  return {
+    id: a.id,
+    code: a.code,
+    name: a.name,
+    type: a.type as LedgerAccountType,
+    group: a.group as LedgerGroup,
+    systemKey: a.systemKey as LedgerSystemKey | null,
+  };
 }
 
 ledgerRouter.get('/accounts', async (_req, res) => {
@@ -94,6 +114,7 @@ ledgerRouter.get('/accounts', async (_req, res) => {
       isActive: a.isActive,
       systemKey: a.systemKey as LedgerSystemKey | null,
       description: a.description,
+      cashFlowClass: a.cashFlowClass as CashFlowClass,
       balance: decimalString(b ? b.debit.minus(b.credit) : ZERO),
       hasEntries: usedIds.has(a.id),
     };
@@ -105,6 +126,16 @@ ledgerRouter.get('/accounts', async (_req, res) => {
 ledgerRouter.get('/accounts/options', async (_req, res) => {
   const rows = await prisma.ledgerAccount.findMany({ where: { isActive: true, isPosting: true }, orderBy: { code: 'asc' } });
   ok(res, rows.map(optionDto));
+});
+
+/** Names for the client or supplier on a Receivables or Payables line of a journal. */
+ledgerRouter.get('/parties', async (_req, res) => {
+  const [clients, suppliers] = await Promise.all([
+    prisma.client.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' }, take: 3000 }),
+    prisma.supplier.findMany({ select: { id: true, name: true }, orderBy: { name: 'asc' }, take: 3000 }),
+  ]);
+  const dto: LedgerPartiesDto = { clients, suppliers };
+  ok(res, dto);
 });
 
 ledgerRouter.post('/accounts', async (req, res) => {
@@ -120,6 +151,7 @@ ledgerRouter.post('/accounts', async (req, res) => {
             group: input.group,
             isPosting: input.isPosting,
             description: input.description ?? null,
+            cashFlowClass: input.cashFlowClass ?? defaultCashFlowClass(input.group),
           },
         });
         await recordAudit(tx, actorFrom(req), {
@@ -154,7 +186,12 @@ ledgerRouter.put('/accounts/:id', async (req, res) => {
     }
     const account = await tx.ledgerAccount.update({
       where: { id },
-      data: { name: input.name, description: input.description ?? null, isActive: input.isActive },
+      data: {
+        name: input.name,
+        description: input.description ?? null,
+        isActive: input.isActive,
+        ...(input.cashFlowClass ? { cashFlowClass: input.cashFlowClass } : {}),
+      },
     });
     await recordAudit(tx, actorFrom(req), {
       action: 'ledger.account_updated',
@@ -321,6 +358,59 @@ ledgerRouter.get('/journals/:id', async (req, res) => {
   ok(res, await entryDto(prisma, parse(uuid, req.params.id)));
 });
 
+ledgerRouter.get('/journals/:id/pdf', async (req, res) => {
+  const e = await entryDto(prisma, parse(uuid, req.params.id));
+  const foreign = e.currency !== LEDGER_BASE_CURRENCY;
+  const debit = e.lines.reduce((s, l) => s.plus(l.debit), ZERO);
+  const credit = e.lines.reduce((s, l) => s.plus(l.credit), ZERO);
+  await sendPdf(
+    res,
+    {
+      title: `Journal ${e.number}`,
+      subtitle: e.memo,
+      meta: [
+        ['Date', longDate(e.date)],
+        ['Status', e.status === 'posted' ? (e.reversedBy ? `Posted, reversed by ${e.reversedBy.number}` : 'Posted') : e.status === 'held' ? 'Held' : 'Draft'],
+        ['Source', JOURNAL_SOURCE_LABELS[e.source]],
+        ...(e.reference ? ([['Reference', e.reference]] as [string, string][]) : []),
+        ...(foreign ? ([['Rate', `${e.currency} 1 = GHS ${e.exchangeRate}`]] as [string, string][]) : []),
+        ['Prepared by', e.createdBy ?? 'The system'],
+      ],
+      columns: [
+        { label: 'Account', align: 'left', weight: 2.6 },
+        { label: 'Details', align: 'left', weight: 2.6 },
+        { label: 'Debit', align: 'right', weight: 1.2 },
+        { label: 'Credit', align: 'right', weight: 1.2 },
+      ],
+      rows: [
+        ...e.lines.map((l) => ({
+          cells: [
+            `${l.accountCode} ${l.accountName}`,
+            [l.description, l.clientName, l.supplierName, l.branchName].filter(Boolean).join(' · '),
+            Number(l.debit) ? printAmount(l.debit) : '',
+            Number(l.credit) ? printAmount(l.credit) : '',
+          ],
+          style: 'line' as const,
+        })),
+        { cells: ['Total', '', printAmount(debit.toFixed(2)), printAmount(credit.toFixed(2))], style: 'total' },
+      ],
+      notes: [
+        ...(e.reverses ? [`This entry reverses ${e.reverses.number}.`] : []),
+        ...(e.status !== 'posted' ? ['This entry is not posted, so it is not in the books.'] : []),
+      ],
+    },
+    e.number,
+  );
+});
+
+/** Refuses a date on or before the lock date, saying how to get past it. */
+function assertOpen(lockedUntil: Date | null | undefined, date: string) {
+  if (lockedUntil && date <= isoDateOnly(lockedUntil)) {
+    const message = `The books are locked up to ${longDate(isoDateOnly(lockedUntil))}. Date it after that, or move the lock date in Settings.`;
+    throw new AppError('VALIDATION_FAILED', message, { date: message });
+  }
+}
+
 /** Check a manual journal against the books and turn it into lines. */
 async function manualLines(tx: Tx, input: z.output<typeof journalInputSchema>) {
   const settings = await ledgerSettings(tx);
@@ -333,6 +423,7 @@ async function manualLines(tx: Tx, input: z.output<typeof journalInputSchema>) {
     const message = `The books start on ${start}. Earlier amounts belong in the opening balances.`;
     throw new AppError('VALIDATION_FAILED', message, { date: message });
   }
+  assertOpen(settings.lockedUntil, input.date);
   const ids = [...new Set(input.lines.map((l) => l.accountId))];
   const accounts = await tx.ledgerAccount.findMany({ where: { id: { in: ids } } });
   const byId = new Map(accounts.map((a) => [a.id, a]));
@@ -493,6 +584,7 @@ ledgerRouter.post('/journals/:id/reverse', async (req, res) => {
     if (date < entry.date) {
       throw new AppError('VALIDATION_FAILED', 'A reversal cannot be dated before the entry it reverses.', { date: 'Too early.' });
     }
+    assertOpen((await ledgerSettings(tx))?.lockedUntil, input.date);
     const reversal = await reverseEntry(tx, entry, { date, reason: input.reason, actorId: ctx.profileId });
     await recordAudit(tx, actorFrom(req), {
       action: 'ledger.journal_reversed',
@@ -540,9 +632,18 @@ ledgerRouter.post('/journals/:id/resolve', async (req, res) => {
     }
     // Lines that came to nothing carry no meaning in a posted entry.
     await tx.journalLine.deleteMany({ where: { entryId: id, debit: 0, credit: 0 } });
+    // A held entry from a period locked since goes in on the first open day.
+    const posting = accountingDate(entry.date, (await ledgerSettings(tx))?.lockedUntil);
     await tx.journalEntry.update({
       where: { id },
-      data: { status: 'posted', heldReason: null, exchangeRate: rate, postedAt: new Date(), postedById: ctx.profileId },
+      data: {
+        status: 'posted',
+        heldReason: null,
+        exchangeRate: rate,
+        postedAt: new Date(),
+        postedById: ctx.profileId,
+        ...(posting.moved ? { date: posting.date, memo: movedMemo(entry.memo, entry.date).slice(0, 300) } : {}),
+      },
     });
     await recordAudit(tx, actorFrom(req), {
       action: 'ledger.held_resolved',
@@ -559,8 +660,7 @@ ledgerRouter.post('/journals/:id/resolve', async (req, res) => {
 const dateBetween = (from?: string, to?: string) =>
   Prisma.sql`${from ? Prisma.sql`AND e."date" >= ${dateFromIso(from)}` : Prisma.empty} ${to ? Prisma.sql`AND e."date" <= ${dateFromIso(to)}` : Prisma.empty}`;
 
-ledgerRouter.get('/general-ledger', async (req, res) => {
-  const q = parse(generalLedgerQuerySchema, req.query);
+async function generalLedger(q: z.output<typeof generalLedgerQuerySchema>): Promise<GeneralLedgerDto> {
   const account = await prisma.ledgerAccount.findUnique({ where: { id: q.accountId } });
   if (!account) throw notFound('The account');
   const scope = Prisma.sql`
@@ -624,15 +724,76 @@ ledgerRouter.get('/general-ledger', async (req, res) => {
     closing: decimalString(running),
     truncated,
   };
-  ok(res, dto);
+  return dto;
+}
+
+ledgerRouter.get('/general-ledger', async (req, res) => {
+  ok(res, await generalLedger(parse(generalLedgerQuerySchema, req.query)));
+});
+
+const periodText = (from: string | null | undefined, to: string | null | undefined) =>
+  from ? `${longDate(from)} to ${longDate(to ?? isoDateOnly(new Date()))}` : `Up to ${longDate(to ?? isoDateOnly(new Date()))}`;
+
+async function sendPdf(res: Response, printable: LedgerPrintable, filename: string) {
+  const pdf = await renderLedgerPdf(printable, await pdfCompany(printable.title));
+  res.setHeader('Content-Type', 'application/pdf');
+  res.setHeader('Content-Disposition', `attachment; filename="${filename}.pdf"`);
+  res.setHeader('Cache-Control', 'private, no-store');
+  res.send(pdf);
+}
+
+async function branchName(id: string | undefined) {
+  if (!id) return null;
+  return (await prisma.branch.findUnique({ where: { id }, select: { name: true } }))?.name ?? null;
+}
+
+ledgerRouter.get('/general-ledger/pdf', async (req, res) => {
+  const q = parse(generalLedgerQuerySchema, req.query);
+  const gl = await generalLedger(q);
+  const branch = await branchName(q.branchId);
+  const printable: LedgerPrintable = {
+    title: `General Ledger: ${gl.account.code} ${gl.account.name}`,
+    subtitle: periodText(gl.dateFrom, gl.dateTo),
+    meta: [['Account', `${gl.account.code} ${gl.account.name}`], ...(branch ? ([['Branch', branch]] as [string, string][]) : []), ['Currency', 'GHS']],
+    landscape: true,
+    columns: [
+      { label: 'Date', align: 'left', weight: 0.9 },
+      { label: 'Journal', align: 'left', weight: 1.1 },
+      { label: 'Description', align: 'left', weight: 3.6 },
+      { label: 'Source', align: 'left', weight: 1 },
+      { label: 'Debit', align: 'right', weight: 1.1 },
+      { label: 'Credit', align: 'right', weight: 1.1 },
+      { label: 'Balance', align: 'right', weight: 1.2 },
+    ],
+    rows: [
+      { cells: ['', '', 'Opening balance', '', '', '', printAmount(gl.opening)], style: 'subtotal' },
+      ...gl.rows.map((r) => ({
+        cells: [
+          r.date,
+          r.number,
+          [r.memo, r.description, r.counterparty].filter(Boolean).join(' · '),
+          JOURNAL_SOURCE_LABELS[r.source],
+          Number(r.debit) ? printAmount(r.debit) : '',
+          Number(r.credit) ? printAmount(r.credit) : '',
+          printAmount(r.balance),
+        ],
+        style: 'line' as const,
+      })),
+      { cells: ['', '', 'Closing balance', '', printAmount(gl.totalDebit), printAmount(gl.totalCredit), printAmount(gl.closing)], style: 'total' },
+    ],
+    notes: [
+      'Balances are debit positive; amounts in brackets are credit balances.',
+      ...(gl.truncated ? ['Only the first 2,000 lines are printed. Narrow the dates to print the rest.'] : []),
+    ],
+  };
+  await sendPdf(res, printable, `general-ledger-${gl.account.code}`);
 });
 
 /**
  * Trial balance. With only an end date it is the balance of every account as at that date;
  * with a start date too it shows only what moved in the period.
  */
-ledgerRouter.get('/trial-balance', async (req, res) => {
-  const q = parse(trialBalanceQuerySchema, req.query);
+async function trialBalance(q: z.output<typeof trialBalanceQuerySchema>): Promise<TrialBalanceDto> {
   const scope = Prisma.sql`${dateBetween(q.dateFrom, q.dateTo)} ${q.branchId ? Prisma.sql`AND l."branchId" = ${q.branchId}::uuid` : Prisma.empty}`;
   const [accounts, balances] = await Promise.all([
     prisma.ledgerAccount.findMany({ orderBy: { code: 'asc' } }),
@@ -659,7 +820,47 @@ ledgerRouter.get('/trial-balance', async (req, res) => {
     totalCredit: decimalString(totalCredit),
     balanced: totalDebit.eq(totalCredit),
   };
-  ok(res, dto);
+  return dto;
+}
+
+ledgerRouter.get('/trial-balance', async (req, res) => {
+  ok(res, await trialBalance(parse(trialBalanceQuerySchema, req.query)));
+});
+
+ledgerRouter.get('/trial-balance/pdf', async (req, res) => {
+  const q = parse(trialBalanceQuerySchema, req.query);
+  const tb = await trialBalance(q);
+  const branch = await branchName(q.branchId);
+  const rows: LedgerPrintable['rows'] = LEDGER_ACCOUNT_TYPES.flatMap((type) => {
+    const inType = tb.rows.filter((r) => r.type === type);
+    if (!inType.length) return [];
+    return [
+      { cells: [LEDGER_ACCOUNT_TYPE_LABELS[type]], style: 'heading' as const },
+      ...inType.map((r) => ({
+        cells: [r.code, r.name, Number(r.debit) ? printAmount(r.debit) : '', Number(r.credit) ? printAmount(r.credit) : ''],
+        style: 'line' as const,
+      })),
+    ];
+  });
+  rows.push({ cells: ['', 'Total', printAmount(tb.totalDebit), printAmount(tb.totalCredit)], style: 'total' });
+  const period = periodText(tb.dateFrom, tb.dateTo);
+  await sendPdf(
+    res,
+    {
+      title: 'Trial Balance',
+      subtitle: period,
+      meta: [['Period', period], ...(branch ? ([['Branch', branch]] as [string, string][]) : []), ['Currency', 'GHS']],
+      columns: [
+        { label: 'Code', align: 'left', weight: 0.7 },
+        { label: 'Account', align: 'left', weight: 3.4 },
+        { label: 'Debit', align: 'right', weight: 1.3 },
+        { label: 'Credit', align: 'right', weight: 1.3 },
+      ],
+      rows,
+      notes: [tb.balanced ? 'Debits equal credits.' : 'Check failed: debits and credits are not equal.'],
+    },
+    `trial-balance-${tb.dateTo ?? 'to-date'}`,
+  );
 });
 
 // ── Exceptions ─────────────────────────────────────────────────────────────────
@@ -772,6 +973,9 @@ async function settingsDto(db: Db): Promise<LedgerSettingsDto> {
     booksStartDate: isoDateOnly(settings.booksStartDate),
     methodAccounts: settings.methodAccounts,
     hasOpeningBalances: opening > 0,
+    lockedUntil: settings.lockedUntil ? isoDateOnly(settings.lockedUntil) : null,
+    corporateTaxRate: decimalString(settings.corporateTaxRate),
+    financialYearStartMonth: settings.financialYearStartMonth,
   };
 }
 
@@ -793,16 +997,163 @@ ledgerRouter.put('/settings', async (req, res) => {
     if (accounts.length !== ids.length) throw invalidState('Each payment method must pay into an active cash or bank account.');
     await tx.ledgerSettings.update({
       where: { id: 1 },
-      data: { booksStartDate: dateFromIso(input.booksStartDate), methodAccounts: input.methodAccounts },
+      data: {
+        booksStartDate: dateFromIso(input.booksStartDate),
+        methodAccounts: input.methodAccounts,
+        ...(input.corporateTaxRate !== undefined ? { corporateTaxRate: input.corporateTaxRate } : {}),
+        ...(input.financialYearStartMonth !== undefined ? { financialYearStartMonth: input.financialYearStartMonth } : {}),
+      },
     });
+    const changes = [`books start ${input.booksStartDate}`];
+    if (input.corporateTaxRate !== undefined && !before.corporateTaxRate.eq(input.corporateTaxRate)) {
+      changes.push(`corporate tax rate ${input.corporateTaxRate}%`);
+    }
+    if (input.financialYearStartMonth !== undefined && input.financialYearStartMonth !== before.financialYearStartMonth) {
+      changes.push(`financial year starts in month ${input.financialYearStartMonth}`);
+    }
     await recordAudit(tx, actorFrom(req), {
       action: 'ledger.settings_updated',
       entityType: 'ledger_settings',
       entityId: null,
-      summary: `Accounting settings updated (books start ${input.booksStartDate})`,
+      summary: `Accounting settings updated (${changes.join(', ')})`,
     });
   });
   ok(res, await settingsDto(prisma));
+});
+
+/**
+ * Lock the books up to a date: the database then refuses any entry dated on or before it.
+ * Moving the lock back reopens a period and needs a reason, kept in the audit log.
+ */
+ledgerRouter.put('/settings/lock', async (req, res) => {
+  const input = parse(ledgerLockSchema, req.body);
+  await prisma.$transaction(async (tx) => {
+    const before = await ledgerSettings(tx);
+    if (!before) throw invalidState('The books have not been set up yet.');
+    const previous = before.lockedUntil ? isoDateOnly(before.lockedUntil) : null;
+    const next = input.lockedUntil;
+    if (next === previous) return;
+    if (next) {
+      const today = isoDateOnly(new Date());
+      if (next >= today) {
+        const message = 'Lock up to yesterday at the latest: today is still being recorded.';
+        throw new AppError('VALIDATION_FAILED', message, { lockedUntil: message });
+      }
+      if (next < isoDateOnly(before.booksStartDate)) {
+        const message = `The books start on ${longDate(isoDateOnly(before.booksStartDate))}. Lock a date on or after it.`;
+        throw new AppError('VALIDATION_FAILED', message, { lockedUntil: message });
+      }
+    }
+    const reopening = previous !== null && (next === null || next < previous);
+    if (reopening && !input.reason) {
+      const message = 'Say why the locked period is being reopened.';
+      throw new AppError('VALIDATION_FAILED', message, { reason: message });
+    }
+    await tx.ledgerSettings.update({ where: { id: 1 }, data: { lockedUntil: next ? dateFromIso(next) : null } });
+    await recordAudit(tx, actorFrom(req), {
+      action: reopening ? 'ledger.period_reopened' : 'ledger.period_locked',
+      entityType: 'ledger_settings',
+      entityId: null,
+      summary: next
+        ? `Books locked up to ${next}${previous ? ` (was ${previous})` : ''}${input.reason ? `: ${input.reason}` : ''}`
+        : `Books unlocked (were locked up to ${previous}): ${input.reason}`,
+    });
+  });
+  ok(res, await settingsDto(prisma));
+});
+
+// ── Journal templates ──────────────────────────────────────────────────────────
+
+type TemplateLine = { accountId: string | null; side: 'debit' | 'credit'; description?: string | null };
+
+async function templateDtos(db: Db, where: Prisma.JournalTemplateWhereInput = {}): Promise<JournalTemplateDto[]> {
+  const rows = await db.journalTemplate.findMany({ where, orderBy: { name: 'asc' } });
+  const ids = [...new Set(rows.flatMap((r) => (r.lines as TemplateLine[]).map((l) => l.accountId).filter((id): id is string => Boolean(id))))];
+  const accounts = new Map((await db.ledgerAccount.findMany({ where: { id: { in: ids } } })).map((a) => [a.id, a]));
+  return rows.map((r) => ({
+    id: r.id,
+    key: r.key,
+    name: r.name,
+    memo: r.memo,
+    // A line whose account no longer exists is dropped rather than breaking the template.
+    lines: (r.lines as TemplateLine[]).flatMap((l) => {
+      const a = l.accountId ? accounts.get(l.accountId) : undefined;
+      return a ? [{ accountId: a.id, accountCode: a.code, accountName: a.name, side: l.side, description: l.description ?? null }] : [];
+    }),
+  }));
+}
+
+async function checkTemplateAccounts(tx: Tx, lines: { accountId: string }[]) {
+  const ids = [...new Set(lines.map((l) => l.accountId))];
+  const found = await tx.ledgerAccount.count({ where: { id: { in: ids }, isPosting: true, isActive: true } });
+  if (found !== ids.length) throw new AppError('VALIDATION_FAILED', 'Every line needs an active posting account.', { lines: 'Choose active posting accounts.' });
+}
+
+ledgerRouter.get('/templates', async (_req, res) => {
+  ok(res, await templateDtos(prisma));
+});
+
+ledgerRouter.post('/templates', async (req, res) => {
+  const input = parse(journalTemplateInputSchema, req.body);
+  const id = await withFriendlyErrors(
+    () =>
+      prisma.$transaction(async (tx) => {
+        await checkTemplateAccounts(tx, input.lines);
+        const row = await tx.journalTemplate.create({
+          data: { name: input.name, memo: input.memo, lines: input.lines.map((l) => ({ ...l, description: l.description ?? null })) },
+        });
+        await recordAudit(tx, actorFrom(req), {
+          action: 'ledger.template_created',
+          entityType: 'journal_template',
+          entityId: row.id,
+          summary: `Journal template "${row.name}" added`,
+        });
+        return row.id;
+      }),
+    { name: 'A template with this name already exists.' },
+  );
+  created(res, (await templateDtos(prisma, { id }))[0]);
+});
+
+ledgerRouter.put('/templates/:id', async (req, res) => {
+  const id = parse(uuid, req.params.id);
+  const input = parse(journalTemplateInputSchema, req.body);
+  await withFriendlyErrors(
+    () =>
+      prisma.$transaction(async (tx) => {
+        if (!(await tx.journalTemplate.findUnique({ where: { id } }))) throw notFound('The template');
+        await checkTemplateAccounts(tx, input.lines);
+        await tx.journalTemplate.update({
+          where: { id },
+          data: { name: input.name, memo: input.memo, lines: input.lines.map((l) => ({ ...l, description: l.description ?? null })) },
+        });
+        await recordAudit(tx, actorFrom(req), {
+          action: 'ledger.template_updated',
+          entityType: 'journal_template',
+          entityId: id,
+          summary: `Journal template "${input.name}" updated`,
+        });
+      }),
+    { name: 'A template with this name already exists.' },
+  );
+  ok(res, (await templateDtos(prisma, { id }))[0]);
+});
+
+ledgerRouter.delete('/templates/:id', async (req, res) => {
+  const id = parse(uuid, req.params.id);
+  await prisma.$transaction(async (tx) => {
+    const row = await tx.journalTemplate.findUnique({ where: { id } });
+    if (!row) throw notFound('The template');
+    if (row.key) throw invalidState('The app links to this template, so it can be changed but not removed.');
+    await tx.journalTemplate.delete({ where: { id } });
+    await recordAudit(tx, actorFrom(req), {
+      action: 'ledger.template_deleted',
+      entityType: 'journal_template',
+      entityId: id,
+      summary: `Journal template "${row.name}" removed`,
+    });
+  });
+  res.status(204).end();
 });
 
 const rateDto = (r: { id: string; currency: string; date: Date; rate: Prisma.Decimal }): FxRateDto => ({
@@ -852,6 +1203,9 @@ ledgerRouter.delete('/fx-rates/:id', async (req, res) => {
   });
   res.status(204).end();
 });
+
+// Financial statements, the Books home summary and balance breakdowns.
+ledgerRouter.use(ledgerReportsRouter);
 
 /** Payment methods in a fixed order, for the settings screen. */
 export const LEDGER_PAYMENT_METHODS = PAYMENT_METHODS;

@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router';
-import { AlertTriangle, CheckCircle2, FileSpreadsheet, Printer } from 'lucide-react';
+import { AlertTriangle, CheckCircle2 } from 'lucide-react';
 import {
   JOURNAL_SOURCE_LABELS,
   LEDGER_ACCOUNT_TYPE_LABELS,
@@ -17,16 +17,17 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { NativeSelect } from '@/components/ui/native-select';
 import { Skeleton } from '@/components/ui/skeleton';
-import { api, errorMessage } from '@/lib/api';
+import { api, buildQuery, errorMessage } from '@/lib/api';
 import { downloadReportExcel } from '@/lib/exportExcel';
 import { formatDate, todayIso } from '@/lib/format';
 import { useBranchOptions } from '@/lib/queries';
 import { qk } from '@/lib/queryKeys';
+import { ExportActions } from './ExportActions';
 import { LedgerTable } from './LedgerTable';
 import { accountLabel, amountOrBlank, ghs, useLedgerAccountOptions } from './ledgerData';
 
 /** Filters kept in the address, so a report can be bookmarked or sent to someone. */
-function useReportParams<K extends string>(keys: readonly K[]) {
+export function useReportParams<K extends string>(keys: readonly K[]) {
   const [params, setParams] = useSearchParams();
   const values = Object.fromEntries(keys.map((k) => [k, params.get(k) ?? ''])) as Record<K, string>;
   const set = (key: K, value: string) =>
@@ -42,7 +43,7 @@ function useReportParams<K extends string>(keys: readonly K[]) {
   return [values, set] as const;
 }
 
-function FilterField({ id, label, children }: { id: string; label: string; children: ReactNode }) {
+export function FilterField({ id, label, children }: { id: string; label: string; children: ReactNode }) {
   return (
     <div className="flex min-w-[150px] flex-col gap-1">
       <Label htmlFor={id} className="text-xs text-ink-muted">
@@ -53,7 +54,7 @@ function FilterField({ id, label, children }: { id: string; label: string; child
   );
 }
 
-function BranchFilter({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function BranchFilter({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const branches = useBranchOptions();
   return (
     <FilterField id="ledger-branch" label="Branch">
@@ -69,7 +70,7 @@ function BranchFilter({ value, onChange }: { value: string; onChange: (v: string
   );
 }
 
-function Loading() {
+export function Loading() {
   return (
     <div className="space-y-2 p-5">
       {Array.from({ length: 8 }, (_, i) => (
@@ -84,14 +85,21 @@ const plain = (v: string) => Number(v);
 // ── General ledger ─────────────────────────────────────────────────────────────
 
 export function GeneralLedgerPage() {
-  const [p, set] = useReportParams(['account', 'from', 'to', 'branch'] as const);
+  const [p, set] = useReportParams(['account', 'from', 'to', 'branch', 'client', 'supplier'] as const);
   const accounts = useLedgerAccountOptions();
   const query = useQuery({
     queryKey: [...qk.ledger, 'general-ledger', p],
     queryFn: ({ signal }) =>
       api.get<GeneralLedgerDto>(
         '/ledger/general-ledger',
-        { accountId: p.account, dateFrom: p.from || undefined, dateTo: p.to || undefined, branchId: p.branch || undefined },
+        {
+          accountId: p.account,
+          dateFrom: p.from || undefined,
+          dateTo: p.to || undefined,
+          branchId: p.branch || undefined,
+          clientId: p.client || undefined,
+          supplierId: p.supplier || undefined,
+        },
         signal,
       ),
     enabled: Boolean(p.account),
@@ -127,9 +135,18 @@ export function GeneralLedgerPage() {
         description="Every posted line on one account, with its running balance. Debit balances are positive; brackets are credit balances."
         actions={
           gl && (
-            <Button variant="secondary" onClick={exportExcel}>
-              <FileSpreadsheet aria-hidden /> Excel
-            </Button>
+            <ExportActions
+              pdfPath={`/ledger/general-ledger/pdf${buildQuery({
+                accountId: p.account,
+                dateFrom: p.from,
+                dateTo: p.to,
+                branchId: p.branch,
+                clientId: p.client,
+                supplierId: p.supplier,
+              })}`}
+              filename={`general-ledger-${gl.account.code}`}
+              onExcel={exportExcel}
+            />
           )
         }
       />
@@ -151,6 +168,19 @@ export function GeneralLedgerPage() {
           <Input id="gl-to" type="date" value={p.to} onChange={(e) => set('to', e.target.value)} />
         </FilterField>
         <BranchFilter value={p.branch} onChange={(v) => set('branch', v)} />
+        {(p.client || p.supplier) && (
+          <Button
+            variant="secondary"
+            size="sm"
+            className="mb-0.5"
+            onClick={() => {
+              set('client', '');
+              set('supplier', '');
+            }}
+          >
+            {p.client ? 'One client only' : 'One supplier only'} · Show all
+          </Button>
+        )}
       </div>
       <Card className="overflow-hidden">
         {!p.account ? (
@@ -251,14 +281,11 @@ export function TrialBalancePage() {
         description="The balance of every account, from posted entries. Debits and credits must be equal."
         actions={
           tb && (
-            <div className="flex gap-2 print:hidden">
-              <Button variant="secondary" onClick={() => window.print()}>
-                <Printer aria-hidden /> Print
-              </Button>
-              <Button variant="secondary" onClick={exportExcel}>
-                <FileSpreadsheet aria-hidden /> Excel
-              </Button>
-            </div>
+            <ExportActions
+              pdfPath={`/ledger/trial-balance/pdf${buildQuery({ dateFrom: p.from, dateTo: asAt, branchId: p.branch })}`}
+              filename={`trial-balance-${asAt}`}
+              onExcel={exportExcel}
+            />
           )
         }
       />

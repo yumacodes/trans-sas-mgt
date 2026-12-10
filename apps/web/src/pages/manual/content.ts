@@ -560,6 +560,85 @@ export const MANUAL: ManualSection[] = [
 
   /* ───────────── Accounting ───────────── */
   {
+    id: 'financial-statements',
+    group: 'Accounting',
+    title: 'Financial statements',
+    icon: BookOpenCheck,
+    to: '/accounting/home',
+    anyOf: ['ledger.use'],
+    who: 'The Account Officer only. Administrators cannot open them, even with the Account Officer role.',
+    summary:
+      'The Income Statement, the Statement of Financial Position and the Statement of Cash Flows, built from the books for any period. Nobody types a figure into them: they always agree with the Trial Balance.',
+    flows: [
+      {
+        title: 'Closing a year',
+        steps: [
+          { label: 'Post the year’s journals', note: 'Salaries, rent release, depreciation and anything else for the year.' },
+          { label: 'Clear Exceptions', note: 'No held entries, no unallocated categories, nothing left in transit.' },
+          { label: 'Post the tax provision', note: 'From the Income Statement, "Post the tax provision".' },
+          { label: 'Lock the year', note: 'Books › Settings › Lock date, set to the last day of the year.' },
+          { label: 'Print the statements', note: 'Each statement has Print, PDF and Excel.' },
+        ],
+      },
+    ],
+    guides: [
+      {
+        title: 'Read the Income Statement',
+        steps: [
+          'Open Books › Income Statement and choose the period: this month, this quarter, this financial year, or any dates.',
+          'It works down from net revenue through cost of sales and gross profit, each expense account, operating profit and income tax, to net profit.',
+          'Choose "Compare with" for a column beside it with the change, or "Month by month" to see each month of the year side by side.',
+          'Choose a branch to see only what was recorded against it.',
+        ],
+        tip: 'Click any amount to open the General Ledger entries behind it.',
+      },
+      {
+        title: 'Post corporate tax',
+        steps: [
+          'While no tax is posted for the period, the Income Statement shows an estimate at the tax rate (25% unless changed in Settings). It is not in the books and is not deducted from profit.',
+          'Press "Post the tax provision". A journal opens with Income tax expense and Corporate tax payable filled in.',
+          'Check the amount with your tax adviser, save the draft and post it.',
+          'When GRA is paid, use the "Pay corporate tax" template.',
+        ],
+      },
+      {
+        title: 'Read the Financial Position',
+        steps: [
+          'Open Books › Financial Position and choose the date.',
+          'It must read "Total assets equal total equity and liabilities".',
+          'Profit for the year shows in equity by itself; profit of earlier years is in Retained earnings brought forward. No closing journal is needed.',
+          'Press "By client" beside Receivables, or "By supplier" beside Payables, for who owes what.',
+        ],
+        tip: 'Opening balance equity in red means the opening balances are not finished: move what is on it to the right account with a journal.',
+      },
+      {
+        title: 'Read the Cash Flows',
+        steps: [
+          'Open Books › Cash Flows and choose the period.',
+          'Each amount is money that came into or went out of a bank or cash account, grouped by operating, investing and financing activities.',
+          'The last line must equal the bank and cash balances on the last day.',
+          'Open "Check: profit to net cash from operating activities" to see how profit turned into cash.',
+        ],
+        tip: 'An account’s activity (operating, investing or financing) is set when you edit it in the Chart of Accounts.',
+      },
+      {
+        title: 'Lock a finished period',
+        steps: [
+          'Open Books › Settings and find "Lock date".',
+          'Choose the last day of the finished period and press "Lock".',
+          'To reopen, choose an earlier date (or "Unlock all"), say why, and press "Reopen".',
+        ],
+        tip: 'A sale or payment recorded later for a locked date is put in the books on the first open day; its description says the date it really happened.',
+      },
+    ],
+    goodToKnow: [
+      'Books › Home shows this year’s results, the bank and cash balances, what is owed, and anything that needs attention.',
+      'The statements use posted entries only. Drafts and held entries are left out.',
+      'The Financial Position and Cash Flows are for the whole company; only the Income Statement can be filtered by branch.',
+      'The financial year runs January to December unless changed in Settings.',
+    ],
+  },
+  {
     id: 'books',
     group: 'Accounting',
     title: 'Books (general ledger)',
@@ -602,11 +681,12 @@ export const MANUAL: ManualSection[] = [
       {
         title: 'Add a journal',
         steps: [
-          'Press "New journal" and enter the date, a description and any reference.',
-          'Add a line per account, with a debit or a credit. The totals under the lines must match.',
+          'Press "New journal". To save typing, choose a template under "Start from a template": it fills in the accounts.',
+          'Enter the date, a description and any reference.',
+          'Add a line per account, with a debit or a credit. The totals under the lines must match. On a Receivables or Payables line, choose the client or supplier.',
           'Press "Save draft", check it, then press "Post".',
         ],
-        tip: 'Use journals for salaries, PAYE and SSNIT, rent, loans, capital, depreciation and paying suppliers.',
+        tip: 'Use journals for salaries, PAYE and SSNIT, rent, loans, capital, depreciation and paying suppliers. Attach the bank slip or payroll sheet under the journal’s Files tab.',
       },
       {
         title: 'Correct a posted entry',
@@ -626,7 +706,15 @@ export const MANUAL: ManualSection[] = [
         steps: [
           'Books › Trial Balance shows every account’s balance as at a date; it must read "Balanced".',
           'Select an account name to open its General Ledger: every posted line with a running balance.',
-          'Press "Excel" to download either report, or "Print".',
+          'Press "Print", "PDF" or "Excel" to take either report away.',
+        ],
+      },
+      {
+        title: 'Keep your own templates',
+        steps: [
+          'Open Books › Templates.',
+          'Press "New template", name it and choose the account and side (debit or credit) of each line.',
+          'Press "Use" beside a template to start a journal from it.',
         ],
       },
     ],
