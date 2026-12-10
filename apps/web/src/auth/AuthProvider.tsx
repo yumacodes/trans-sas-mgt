@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import type { MeDto, Permission } from '@tsm/shared';
+import { canUseLedger, type MeDto, type Permission } from '@tsm/shared';
 import { api, onAuthFailure, type ApiError } from '@/lib/api';
 import { qk } from '@/lib/queryKeys';
 import { supabase } from '@/lib/supabase';
@@ -30,6 +30,11 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export const SESSION_EXPIRED_NOTICE = 'Your session has expired. Sign in again to continue.';
 export const ACCOUNT_INACTIVE_NOTICE =
   'Your account has been deactivated. Contact your administrator if you believe this is a mistake.';
+
+/** The books are the Account Officer's alone: anyone who manages users is kept out of them. */
+export function hasPermission(permissions: ReadonlySet<Permission>, p: Permission) {
+  return p === 'ledger.use' ? canUseLedger(permissions) : permissions.has(p);
+}
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const queryClient = useQueryClient();
@@ -152,8 +157,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       me,
       meError: meQuery.error,
       retryMe: () => void meQuery.refetch(),
-      can: (p) => permissions.has(p),
-      canAny: (...ps) => ps.some((p) => permissions.has(p)),
+      can: (p) => hasPermission(permissions, p),
+      canAny: (...ps) => ps.some((p) => hasPermission(permissions, p)),
       signOut,
       notice,
       clearNotice: () => setNotice(null),

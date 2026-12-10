@@ -78,6 +78,9 @@ model UserProfile {
   transfersReceived     StockTransfer[]         @relation("TransferReceivedBy")
   transfersCancelled    StockTransfer[]         @relation("TransferCancelledBy")
   socialPostFigures     SocialPostSnapshot[]
+  journalsCreated       JournalEntry[]          @relation("JournalCreatedBy")
+  journalsPosted        JournalEntry[]          @relation("JournalPostedBy")
+  fxRates               FxRate[]
 
   @@index([isActive])
   @@map("user_profiles")
@@ -264,6 +267,7 @@ model Branch {
   goodsReceipts     GoodsReceipt[]
   transfersOut      StockTransfer[]        @relation("TransferFrom")
   transfersIn       StockTransfer[]        @relation("TransferTo")
+  journalLines      JournalLine[]
 
   @@index([managerUserId])
   @@map("branches")
@@ -341,6 +345,7 @@ model Client {
   createdBy         UserProfile          @relation("ClientCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
   registrations     ClientRegistration[]
   sales             Sale[]
+  journalLines      JournalLine[]
   waybills          Waybill[]
   proformas         Proforma[]
   tenders           Tender[]
@@ -1141,8 +1146,9 @@ model Supplier {
   createdAt     DateTime @default(now()) @db.Timestamptz(6)
   updatedAt     DateTime @updatedAt @db.Timestamptz(6)
 
-  createdBy UserProfile @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  purchases Purchase[]
+  createdBy    UserProfile   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  purchases    Purchase[]
+  journalLines JournalLine[]
 
   @@index([name])
   @@index([isActive])
@@ -1503,4 +1509,150 @@ model StockTransferItem {
   @@index([transferId, position])
   @@index([stockItemId])
   @@map("stock_transfer_items")
+}
+
+// ── General ledger (Account Officer only) ─────────────────────────────────────────
+
+enum LedgerAccountType {
+  asset
+  liability
+  equity
+  income
+  cost_of_sales
+  expense
+}
+
+enum JournalSource {
+  manual
+  opening_balance
+  sale
+  payment
+  expense
+  stock
+  reversal
+}
+
+enum JournalStatus {
+  draft
+  held
+  posted
+}
+
+enum JournalHeldReason {
+  missing_rate
+  missing_cost
+}
+
+/// The chart of accounts. Codes are fixed once used; systemKey marks the accounts the
+/// automatic postings rely on.
+model LedgerAccount {
+  id          String            @id @default(uuid()) @db.Uuid
+  code        String            @unique
+  name        String
+  type        LedgerAccountType
+  group       String
+  isPosting   Boolean           @default(true)
+  isActive    Boolean           @default(true)
+  systemKey   String?           @unique
+  description String?
+  createdAt   DateTime          @default(now()) @db.Timestamptz(6)
+  updatedAt   DateTime          @updatedAt @db.Timestamptz(6)
+
+  lines JournalLine[]
+
+  @@map("ledger_accounts")
+}
+
+/// One accounting entry. Posted entries are immutable (enforced by triggers) and must
+/// balance (deferred constraint trigger); corrections are reversing entries.
+model JournalEntry {
+  id           String             @id @default(uuid()) @db.Uuid
+  number       String             @unique
+  date         DateTime           @db.Date
+  memo         String
+  reference    String?
+  source       JournalSource
+  /// What caused a system entry, e.g. "sale" + the sale id. Unique with source, so a
+  /// retried request can never post twice.
+  sourceType   String?
+  sourceId     String?            @db.Uuid
+  status       JournalStatus
+  heldReason   JournalHeldReason?
+  currency     String             @db.Char(3)
+  exchangeRate Decimal            @default(1) @db.Decimal(18, 6)
+  reversesId   String?            @unique @db.Uuid
+  createdById  String?            @db.Uuid
+  postedById   String?            @db.Uuid
+  postedAt     DateTime?          @db.Timestamptz(6)
+  createdAt    DateTime           @default(now()) @db.Timestamptz(6)
+  updatedAt    DateTime           @updatedAt @db.Timestamptz(6)
+
+  lines      JournalLine[]
+  reverses   JournalEntry? @relation("JournalReversal", fields: [reversesId], references: [id], onDelete: Restrict)
+  reversedBy JournalEntry? @relation("JournalReversal")
+  createdBy  UserProfile?  @relation("JournalCreatedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  postedBy   UserProfile?  @relation("JournalPostedBy", fields: [postedById], references: [id], onDelete: Restrict)
+
+  @@unique([source, sourceType, sourceId])
+  @@index([status, date])
+  @@map("journal_entries")
+}
+
+model JournalLine {
+  id          String   @id @default(uuid()) @db.Uuid
+  entryId     String   @db.Uuid
+  lineNo      Int
+  accountId   String   @db.Uuid
+  /// Base currency (GHS).
+  debit       Decimal  @default(0) @db.Decimal(18, 2)
+  credit      Decimal  @default(0) @db.Decimal(18, 2)
+  /// The entry's own currency.
+  txnDebit    Decimal  @default(0) @db.Decimal(18, 2)
+  txnCredit   Decimal  @default(0) @db.Decimal(18, 2)
+  /// Stock quantity, for an entry held until its unit cost is known.
+  quantity    Decimal? @db.Decimal(18, 3)
+  description String?
+  branchId    String?  @db.Uuid
+  clientId    String?  @db.Uuid
+  supplierId  String?  @db.Uuid
+
+  entry    JournalEntry  @relation(fields: [entryId], references: [id], onDelete: Cascade)
+  account  LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  branch   Branch?       @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  client   Client?       @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  supplier Supplier?     @relation(fields: [supplierId], references: [id], onDelete: Restrict)
+
+  @@unique([entryId, lineNo])
+  @@index([accountId])
+  @@index([clientId])
+  @@index([supplierId])
+  @@map("journal_lines")
+}
+
+/// Cedis for one unit of a foreign currency on a date.
+model FxRate {
+  id          String   @id @default(uuid()) @db.Uuid
+  currency    String   @db.Char(3)
+  date        DateTime @db.Date
+  rate        Decimal  @db.Decimal(18, 6)
+  createdById String   @db.Uuid
+  createdAt   DateTime @default(now()) @db.Timestamptz(6)
+
+  createdBy UserProfile @relation(fields: [createdById], references: [id], onDelete: Restrict)
+
+  @@unique([currency, date])
+  @@map("fx_rates")
+}
+
+/// Single row: when the books start and which account each payment method pays into.
+model LedgerSettings {
+  id                      Int      @id @default(1)
+  booksStartDate          DateTime @db.Date
+  methodAccounts          Json
+  /// Expense category (lower case) → expense account, set when the Account Officer
+  /// reclassifies a category from Exceptions.
+  expenseCategoryAccounts Json     @default("{}")
+  updatedAt               DateTime @updatedAt @db.Timestamptz(6)
+
+  @@map("ledger_settings")
 }

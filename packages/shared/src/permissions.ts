@@ -15,6 +15,7 @@ export const PERMISSION_GROUPS = {
   purchases: { label: 'Purchases' },
   sales: { label: 'Sales & Documents' },
   finance: { label: 'Finance' },
+  accounting: { label: 'Accounting (Account Officer only)' },
   reports: { label: 'Reports' },
   communication: { label: 'Communication' },
   social: { label: 'Social Media' },
@@ -115,11 +116,33 @@ export const PERMISSION_DEFINITIONS = {
   'users.manage': { group: 'admin', description: 'Manage user accounts' },
   'roles.manage': { group: 'admin', description: 'Manage roles and their permissions' },
   'audit.read': { group: 'admin', description: 'View the audit log' },
+
+  'ledger.use': {
+    group: 'accounting',
+    description:
+      "Keep the company's books: chart of accounts, journals, general ledger and trial balance. Only the Account Officer role can hold this, administrators included",
+  },
 } as const satisfies Record<string, PermissionDef>;
 
 export type Permission = keyof typeof PERMISSION_DEFINITIONS;
 
 export const ALL_PERMISSIONS = Object.keys(PERMISSION_DEFINITIONS) as Permission[];
+
+/**
+ * Permissions only the Account Officer role may hold. The Administrator role does not get
+ * them, the Roles screen refuses to add them to any other role, and anyone with
+ * administrator powers is refused at run time even if they also hold the Account Officer
+ * role (see canUseLedger).
+ */
+export const ACCOUNT_OFFICER_ONLY_PERMISSIONS: readonly Permission[] = ['ledger.use'];
+
+/** What the Administrator role always holds: everything except the Account Officer's books. */
+export const ADMIN_ROLE_PERMISSIONS = ALL_PERMISSIONS.filter((p) => !ACCOUNT_OFFICER_ONLY_PERMISSIONS.includes(p));
+
+/** The accounting screens: the Account Officer, and never someone with administrator powers. */
+export function canUseLedger(permissions: { has(key: string): boolean }) {
+  return permissions.has('ledger.use') && !permissions.has('users.manage');
+}
 
 export function isPermission(value: string): value is Permission {
   return value in PERMISSION_DEFINITIONS;
@@ -151,7 +174,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
   admin: {
     name: 'Administrator',
     description: 'Full access to company-wide functions, users, roles and settings.',
-    permissions: ALL_PERMISSIONS,
+    permissions: ADMIN_ROLE_PERMISSIONS,
   },
   accountant: {
     name: 'Account Officer',
@@ -177,6 +200,7 @@ export const DEFAULT_ROLE_PERMISSIONS: Record<
       'reports.view',
       'reports.financial',
       'branches.read',
+      'ledger.use',
     ],
   },
   managing_director: {

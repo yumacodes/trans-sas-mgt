@@ -41,6 +41,12 @@ const ReportPage = lazy(() => import('@/pages/reports/ReportPage'));
 const SocialPage = lazy(() => import('@/pages/social/SocialPage'));
 const LeavePage = lazy(() => import('@/pages/leave/LeavePage'));
 const TransfersPage = lazy(() => import('@/pages/transfers/TransfersPage'));
+const ChartOfAccountsPage = lazy(() => import('@/pages/ledger/ChartOfAccountsPage'));
+const JournalsPage = lazy(() => import('@/pages/ledger/JournalsPage'));
+const GeneralLedgerPage = lazy(() => import('@/pages/ledger/LedgerReportPages').then((m) => ({ default: m.GeneralLedgerPage })));
+const TrialBalancePage = lazy(() => import('@/pages/ledger/LedgerReportPages').then((m) => ({ default: m.TrialBalancePage })));
+const LedgerExceptionsPage = lazy(() => import('@/pages/ledger/LedgerAdminPages').then((m) => ({ default: m.LedgerExceptionsPage })));
+const LedgerSettingsPage = lazy(() => import('@/pages/ledger/LedgerAdminPages').then((m) => ({ default: m.LedgerSettingsPage })));
 const ManualPage = lazy(() => import('@/pages/manual/ManualPage'));
 
 const h = (title: string, section?: string): RouteHandle => ({ title, section });
@@ -166,6 +172,20 @@ export const routes: RouteObject[] = [
           />
         ),
         children: [{ index: true, element: <TransfersPage />, handle: h('Transfers', 'Stock Management') }],
+      },
+      {
+        // The books: the Account Officer only (administrators are refused, see canUseLedger).
+        path: 'accounting',
+        element: <RequirePermission anyOf={['ledger.use']} />,
+        children: [
+          { index: true, element: <Navigate to="journals" replace /> },
+          { path: 'accounts', element: <ChartOfAccountsPage />, handle: h('Chart of Accounts', 'Accounting') },
+          { path: 'journals', element: <JournalsPage />, handle: h('Journals', 'Accounting') },
+          { path: 'general-ledger', element: <GeneralLedgerPage />, handle: h('General Ledger', 'Accounting') },
+          { path: 'trial-balance', element: <TrialBalancePage />, handle: h('Trial Balance', 'Accounting') },
+          { path: 'exceptions', element: <LedgerExceptionsPage />, handle: h('Exceptions', 'Accounting') },
+          { path: 'settings', element: <LedgerSettingsPage />, handle: h('Accounting Settings', 'Accounting') },
+        ],
       },
       {
         path: 'admin',

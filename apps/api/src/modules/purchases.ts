@@ -447,6 +447,7 @@ purchasesRouter.post('/:id/receive', requirePermission('purchases.receive'), ide
         reference: before.number,
         actorId: ctx.profileId,
         occurredAt: dateFromIso(input.receivedDate),
+        ledger: { supplierId: before.supplierId, currency: before.currency, taxRate: before.taxRate },
       });
       await tx.purchaseItem.update({
         where: { id: lineId },

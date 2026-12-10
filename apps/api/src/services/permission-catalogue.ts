@@ -1,4 +1,6 @@
 import {
+  ACCOUNT_OFFICER_ONLY_PERMISSIONS,
+  ADMIN_ROLE_PERMISSIONS,
   DEFAULT_ROLE_PERMISSIONS,
   PERMISSION_DEFINITIONS,
   SYSTEM_ROLES,
@@ -55,11 +57,19 @@ export async function syncPermissionCatalogue(db: PrismaClient) {
         },
       });
     }
-    // The admin role always holds every permission, including newly added ones.
+    // The admin role always holds every permission, including newly added ones, except the
+    // Account Officer's books.
     const adminRole = await tx.role.findUniqueOrThrow({ where: { key: SYSTEM_ROLES.admin } });
     await tx.rolePermission.createMany({
-      data: entries.map(([permissionKey]) => ({ roleId: adminRole.id, permissionKey })),
+      data: ADMIN_ROLE_PERMISSIONS.map((permissionKey) => ({ roleId: adminRole.id, permissionKey })),
       skipDuplicates: true,
+    });
+    // The books belong to the Account Officer role alone, whatever was granted by hand.
+    await tx.rolePermission.deleteMany({
+      where: {
+        permissionKey: { in: [...ACCOUNT_OFFICER_ONLY_PERMISSIONS] },
+        role: { key: { not: SYSTEM_ROLES.accountant } },
+      },
     });
   }, { timeout: 30_000 });
 }

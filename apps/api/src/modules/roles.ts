@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import {
-  ALL_PERMISSIONS,
+  ACCOUNT_OFFICER_ONLY_PERMISSIONS,
+  ADMIN_ROLE_PERMISSIONS,
   isPermission,
   roleInputSchema,
   SYSTEM_ROLES,
@@ -61,8 +62,18 @@ rolesRouter.get('/', requireAnyPermission('roles.manage', 'users.manage'), async
   ok(res, roles.map(toDto));
 });
 
+/** The books belong to the Account Officer role alone: no other role may be given them. */
+function refuseAccountOfficerOnly(roleKey: string | null, permissions: readonly string[]) {
+  if (roleKey === SYSTEM_ROLES.accountant) return;
+  const blocked = permissions.filter((p) => (ACCOUNT_OFFICER_ONLY_PERMISSIONS as readonly string[]).includes(p));
+  if (blocked.length) {
+    throw invalidState('Only the Account Officer role can keep the books. Remove "Accounting" from this role.');
+  }
+}
+
 rolesRouter.post('/', requirePermission('roles.manage'), async (req, res) => {
   const input = parse(roleInputSchema, req.body);
+  refuseAccountOfficerOnly(null, input.permissions);
   const role = await withFriendlyErrors(
     () =>
       prisma.$transaction(async (tx) => {
@@ -98,7 +109,12 @@ rolesRouter.put('/:id', requirePermission('roles.manage'), async (req, res) => {
         await lockAdminGuard(tx);
         const before = await tx.role.findUnique({ where: { id }, include: roleInclude });
         if (!before) throw notFound('The role');
-        if (before.key === SYSTEM_ROLES.admin && input.permissions.length !== ALL_PERMISSIONS.length) {
+        refuseAccountOfficerOnly(before.key, input.permissions);
+        if (
+          before.key === SYSTEM_ROLES.admin &&
+          (input.permissions.length !== ADMIN_ROLE_PERMISSIONS.length ||
+            !ADMIN_ROLE_PERMISSIONS.every((p) => input.permissions.includes(p)))
+        ) {
           throw invalidState(
             'The Admin role always has every permission. Create a separate role for restricted access.',
           );

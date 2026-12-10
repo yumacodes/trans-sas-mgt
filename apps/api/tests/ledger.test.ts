@@ -1,0 +1,109 @@
+import { SignJWT } from 'jose';
+import request from 'supertest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { ADMIN_ROLE_PERMISSIONS, ALL_PERMISSIONS, DEFAULT_ROLE_PERMISSIONS, SYSTEM_ROLES, canUseLedger } from '@tsm/shared';
+
+/** The books are the Account Officer's alone: administrators are refused. */
+const db = vi.hoisted(() => ({
+  userProfile: { findUnique: vi.fn(), findMany: vi.fn() },
+  ledgerAccount: { findMany: vi.fn() },
+  journalLine: { groupBy: vi.fn() },
+  journalEntry: { create: vi.fn() },
+  auditLog: { create: vi.fn() },
+  $queryRaw: vi.fn(),
+  $transaction: vi.fn(),
+}));
+vi.mock('../src/lib/prisma', () => ({ prisma: db }));
+vi.mock('@supabase/supabase-js', () => ({ createClient: () => ({ auth: {} }) }));
+
+const { createApp } = await import('../src/app');
+const app = createApp();
+
+async function auth() {
+  const token = await new SignJWT({ role: 'authenticated' })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setSubject('00000000-0000-4000-8000-000000000001')
+    .setIssuer(`${process.env.SUPABASE_URL}/auth/v1`)
+    .setAudience('authenticated')
+    .setIssuedAt()
+    .setExpirationTime('5m')
+    .sign(new TextEncoder().encode(process.env.SUPABASE_JWT_SECRET));
+  return `Bearer ${token}`;
+}
+
+function signIn(keys: readonly string[]) {
+  db.userProfile.findUnique.mockResolvedValue({
+    id: '00000000-0000-4000-8000-0000000000aa',
+    authUserId: '00000000-0000-4000-8000-000000000001',
+    email: 'me@example.com',
+    fullName: 'Ama Mensah',
+    isActive: true,
+    mustChangePassword: false,
+    roles: [{ role: { permissions: keys.map((permissionKey) => ({ permissionKey })) } }],
+    branches: [],
+  });
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  db.ledgerAccount.findMany.mockResolvedValue([]);
+  db.journalLine.groupBy.mockResolvedValue([]);
+  db.$queryRaw.mockResolvedValue([]);
+});
+
+describe('who keeps the books', () => {
+  it('gives the permission to the Account Officer role only', () => {
+    expect(DEFAULT_ROLE_PERMISSIONS[SYSTEM_ROLES.accountant].permissions).toContain('ledger.use');
+    expect(ADMIN_ROLE_PERMISSIONS).not.toContain('ledger.use');
+    for (const [role, perms] of Object.entries(DEFAULT_ROLE_PERMISSIONS)) {
+      if (role !== SYSTEM_ROLES.accountant) expect(perms.permissions).not.toContain('ledger.use');
+    }
+  });
+
+  it('refuses anyone who manages users, even holding the permission', () => {
+    expect(canUseLedger(new Set(ALL_PERMISSIONS))).toBe(false);
+    expect(canUseLedger(new Set(DEFAULT_ROLE_PERMISSIONS[SYSTEM_ROLES.accountant].permissions))).toBe(true);
+  });
+
+  it('lets the Account Officer open the chart of accounts', async () => {
+    signIn(DEFAULT_ROLE_PERMISSIONS[SYSTEM_ROLES.accountant].permissions);
+    const res = await request(app).get('/api/v1/ledger/accounts').set('Authorization', await auth());
+    expect(res.status).toBe(200);
+  });
+
+  it('refuses an administrator', async () => {
+    signIn(ADMIN_ROLE_PERMISSIONS);
+    const res = await request(app).get('/api/v1/ledger/accounts').set('Authorization', await auth());
+    expect(res.status).toBe(403);
+    expect(res.body.error.message).toMatch(/Account Officer only/);
+  });
+
+  it('refuses an administrator who also has the Account Officer role', async () => {
+    signIn(ALL_PERMISSIONS);
+    const res = await request(app).get('/api/v1/ledger/trial-balance').set('Authorization', await auth());
+    expect(res.status).toBe(403);
+  });
+
+  it('refuses everyone else', async () => {
+    signIn(['sales.view']);
+    const res = await request(app).get('/api/v1/ledger/accounts').set('Authorization', await auth());
+    expect(res.status).toBe(403);
+  });
+
+  it('refuses a journal that does not balance before touching the database', async () => {
+    signIn(DEFAULT_ROLE_PERMISSIONS[SYSTEM_ROLES.accountant].permissions);
+    const res = await request(app)
+      .post('/api/v1/ledger/journals')
+      .set('Authorization', await auth())
+      .send({
+        date: '2026-03-01',
+        memo: 'Test',
+        lines: [
+          { accountId: '00000000-0000-4000-8000-000000000101', debit: '100.00' },
+          { accountId: '00000000-0000-4000-8000-000000000102', credit: '90.00' },
+        ],
+      });
+    expect(res.status).toBe(422);
+    expect(db.$transaction).not.toHaveBeenCalled();
+  });
+});

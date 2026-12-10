@@ -40,6 +40,7 @@ import { renderProformaPdf } from '../services/proforma-pdf';
 import { documentEmailRoute, type DocumentSendOptions } from '../services/document-email';
 import { documentWhatsAppRoute } from '../services/document-whatsapp';
 import { deleteRecord, onlyWhen } from '../services/delete-record';
+import { postSale, reverseFromSource } from '../services/ledger-posting';
 
 /**
  * Sales. A draft changes nothing. Confirming a sale issues its stock in the same
@@ -422,6 +423,8 @@ salesRouter.post('/:id/confirm', requirePermission('sales.manage'), async (req, 
         actorId: ctx.profileId,
       });
     }
+    // The client now owes the total: into the books in the same transaction.
+    await postSale(tx, before, ctx.profileId);
     await recordAudit(tx, actorFrom(req), {
       action: 'sale.confirmed',
       entityType: 'sale',
@@ -461,6 +464,9 @@ async function closeSale(req: Request, id: string, target: 'cancelled' | 'reject
     });
     if (claimed.count === 0) throw invalidState('This sale was just changed. Reopen it and try again.');
     if ((SALE_ACTIVE_STATUSES as readonly string[]).includes(before.status)) {
+      await reverseFromSource(tx, {
+        source: 'sale', sourceType: 'sale', sourceId: id, date: new Date(), reason: `sale ${target}: ${reason}`, actorId: ctx.profileId,
+      });
       for (const line of before.items) {
         if (!line.stockItemId) continue;
         await recordMovement(tx, {

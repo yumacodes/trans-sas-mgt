@@ -43,6 +43,7 @@ import { socialRouter } from './modules/social';
 import { leaveRouter } from './modules/leave';
 import { transfersRouter } from './modules/transfers';
 import { whatsappWebhookRouter } from './modules/whatsapp-webhook';
+import { ledgerRouter } from './modules/ledger';
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -153,6 +154,7 @@ export function createApp() {
   api.use('/stock-balances', stockBalancesRouter);
   api.use('/transfers', transfersRouter);
   api.use('/audit-logs', auditLogsRouter);
+  api.use('/ledger', ledgerRouter);
 
   app.use('/api/v1', api);
   app.use(notFoundHandler);

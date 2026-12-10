@@ -27,6 +27,7 @@ import { documentEmailRoute, type DocumentSendOptions } from '../services/docume
 import { documentWhatsAppRoute } from '../services/document-whatsapp';
 import { renderReceiptPdf } from '../services/receipt-pdf';
 import { saleBalance } from './sales';
+import { postPayment, reverseFromSource } from '../services/ledger-posting';
 
 /**
  * Customer receipts against confirmed sales. A sale's balance is its total less its posted
@@ -237,6 +238,7 @@ paymentsRouter.post('/', requirePermission('payments.record'), idempotent, async
       },
       include,
     });
+    await postPayment(tx, payment, sale, ctx.profileId);
     await recordAudit(tx, actorFrom(req), {
       action: 'payment.recorded',
       entityType: 'payment',
@@ -266,6 +268,10 @@ paymentsRouter.post('/:id/reverse', requirePermission('payments.reverse'), async
       data: { status: 'reversed', reverseReason: reason, reversedAt: new Date() },
     });
     if (claimed.count === 0) return loadPayment(tx, id);
+    await reverseFromSource(tx, {
+      source: 'payment', sourceType: 'payment', sourceId: id, date: new Date(), reason: `payment reversed: ${reason}`,
+      actorId: getAuth(req).profileId,
+    });
     await recordAudit(tx, actorFrom(req), {
       action: 'payment.reversed',
       entityType: 'payment',

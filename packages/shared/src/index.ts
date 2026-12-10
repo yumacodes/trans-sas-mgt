@@ -24,3 +24,4 @@ export * from './schemas/social';
 export * from './schemas/leave';
 export * from './schemas/whatsapp';
 export * from './schemas/transfer';
+export * from './schemas/ledger';

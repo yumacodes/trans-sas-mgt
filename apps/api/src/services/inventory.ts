@@ -14,6 +14,7 @@ import { recordAudit, type AuditActor } from './audit';
 import { assertBranchAccess } from './branch-scope';
 import { getCompanySettings } from './company-settings';
 import { notifyLowStock } from './notifications';
+import { postStockMovement, type ReceiptContext } from './ledger-posting';
 
 /**
  * Inventory model
@@ -98,6 +99,8 @@ export interface MovementInput {
    * name the item, branch and available quantity. Defaults to SHORTAGE_MESSAGE.
    */
   onShortage?: (available: Prisma.Decimal) => AppError;
+  /** For a purchase receipt: who is owed, in what currency, and the purchase's tax rate. */
+  ledger?: ReceiptContext;
 }
 
 export const SHORTAGE_MESSAGE =
@@ -144,6 +147,8 @@ export async function recordMovement(tx: Tx, input: MovementInput) {
     },
   });
   await tx.stockBalance.update({ where: { id: balance.id }, data: { quantityOnHand: next } });
+  // Its value goes into the books in the same transaction.
+  await postStockMovement(tx, movement, input.ledger);
   return { movement, quantityOnHand: next };
 }
 

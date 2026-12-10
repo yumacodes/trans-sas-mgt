@@ -30,6 +30,7 @@ export const qk = {
   messages: ['messages'] as const,
   leave: ['leave'] as const,
   transfers: ['transfers'] as const,
+  ledger: ['ledger'] as const,
   messageAudience: ['messages', 'audience'] as const,
   emailConfig: ['messages', 'email-config'] as const,
   social: ['social'] as const,

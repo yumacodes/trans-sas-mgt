@@ -29,6 +29,7 @@ import { notifyPermission } from '../services/notifications';
 import { getCompanySettings } from '../services/company-settings';
 import { pdfCompany } from '../services/pdf-company';
 import { deleteRecord, onlyWhen } from '../services/delete-record';
+import { postExpense, reverseFromSource } from '../services/ledger-posting';
 
 /**
  * General expenses and Tender-In / Tender-Out transactions. Records are never deleted:
@@ -87,17 +88,34 @@ async function checkBranch(tx: Tx, ctx: AuthContext, branchId: string | null | u
 
 expensesRouter.use(requirePermission('expenses.read'));
 
-/** Categories already used for a kind, for the form's suggestions. */
+/**
+ * Suggestions for the form's category: the chart of accounts' names first (a category named
+ * like an account posts straight to it in the books), then categories already used.
+ */
 expensesRouter.get('/categories', async (req, res) => {
   const { kind } = parse(z.object({ kind: z.enum(EXPENSE_KINDS) }), req.query);
-  const rows = await prisma.expense.findMany({
-    where: { kind },
-    distinct: ['category'],
-    select: { category: true },
-    orderBy: { category: 'asc' },
-    take: 50,
+  const [accounts, rows] = await Promise.all([
+    prisma.ledgerAccount.findMany({
+      where: { type: { in: kind === 'tender_in' ? ['income', 'expense'] : ['expense'] }, isPosting: true, isActive: true, systemKey: null },
+      select: { name: true },
+      orderBy: { code: 'asc' },
+    }),
+    prisma.expense.findMany({
+      where: { kind },
+      distinct: ['category'],
+      select: { category: true },
+      orderBy: { category: 'asc' },
+      take: 50,
+    }),
+  ]);
+  const seen = new Set<string>();
+  const names = [...accounts.map((a) => a.name), ...rows.map((r) => r.category)].filter((n) => {
+    const key = n.trim().toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
   });
-  ok(res, rows.map((r) => r.category));
+  ok(res, names);
 });
 
 expensesRouter.get('/', async (req, res) => {
@@ -263,6 +281,14 @@ expensesRouter.post('/:id/status', requirePermission('expenses.approve'), async 
       },
     });
     if (count === 0) throw invalidState('Someone else changed this record just now. Reload it and try again.');
+    // Approved money out goes into the books; leaving "approved" takes it back out.
+    if (status === 'approved') await postExpense(tx, before, ctx.profileId);
+    else if (before.status === 'approved') {
+      await reverseFromSource(tx, {
+        source: 'expense', sourceType: 'expense', sourceId: id, date: new Date(),
+        reason: `expense ${status}${reason ? `: ${reason}` : ''}`, actorId: ctx.profileId,
+      });
+    }
     await recordAudit(tx, actorFrom(req), {
       action: 'expense.status_changed',
       entityType: 'expense',

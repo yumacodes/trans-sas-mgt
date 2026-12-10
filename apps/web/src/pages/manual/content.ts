@@ -2,6 +2,7 @@ import type { LucideIcon } from 'lucide-react';
 import {
   ArrowLeftRight,
   Banknote,
+  BookOpenCheck,
   BarChart3,
   Boxes,
   Building2,
@@ -77,6 +78,7 @@ export const MANUAL_GROUPS = [
   'Records',
   'Communication',
   'Finance',
+  'Accounting',
   'Expenses',
   'Stock Management',
   'Reports',
@@ -553,6 +555,86 @@ export const MANUAL: ManualSection[] = [
         ],
       },
       { title: 'Correct a mistake', steps: ['Open the payment and press "Reverse", giving the reason.', 'Record the payment again correctly.'] },
+    ],
+  },
+
+  /* ───────────── Accounting ───────────── */
+  {
+    id: 'books',
+    group: 'Accounting',
+    title: 'Books (general ledger)',
+    icon: BookOpenCheck,
+    to: '/accounting/journals',
+    anyOf: ['ledger.use'],
+    who: 'The Account Officer only. Administrators cannot open it, even with the Account Officer role.',
+    summary:
+      'The company’s double-entry books, in cedis. Sales, payments, approved expenses and every stock movement post themselves; you add journals for everything else and read the general ledger and trial balance.',
+    flows: [
+      {
+        title: 'Life of a journal',
+        steps: [
+          { label: 'Draft', note: 'Being prepared. Not in the books; it can be edited or deleted.' },
+          { label: 'Posted', note: 'In the books for its date. It can no longer change.' },
+        ],
+        exits: [{ after: 1, label: 'Reversed', note: 'A new entry undoes it line for line. Both stay, linked to each other.' }],
+      },
+      {
+        title: 'What posts by itself',
+        steps: [
+          { label: 'Sale confirmed', note: 'Receivables (the client) against Sales and VAT & levies payable. Cancelling or rejecting it reverses this.' },
+          { label: 'Payment recorded', note: 'The method’s bank or cash account against Receivables. Reversing the payment reverses this.' },
+          { label: 'Expense approved', note: 'The account named like its category against the method’s account (Tender-In the other way round). Voiding reverses it.' },
+          { label: 'Stock moved', note: 'Goods received: Inventory and Input tax against Payables. Sold: Cost of goods sold against Inventory. Transfers go through Stock in transit.' },
+        ],
+      },
+    ],
+    guides: [
+      {
+        title: 'Start the books',
+        steps: [
+          'Open Books › Settings and check the books start date and which account each payment method pays into.',
+          'Open Books › Journals and press "Opening balances".',
+          'Enter what each account held on the start date: banks, stock, what clients owe, what you owe, capital. Put any difference on 3090 Opening balance equity.',
+          'Press "Save draft", open it and press "Post".',
+        ],
+        tip: 'Records dated before the start date never post: the opening balances stand for them.',
+      },
+      {
+        title: 'Add a journal',
+        steps: [
+          'Press "New journal" and enter the date, a description and any reference.',
+          'Add a line per account, with a debit or a credit. The totals under the lines must match.',
+          'Press "Save draft", check it, then press "Post".',
+        ],
+        tip: 'Use journals for salaries, PAYE and SSNIT, rent, loans, capital, depreciation and paying suppliers.',
+      },
+      {
+        title: 'Correct a posted entry',
+        steps: ['Open the entry and press "Reverse", giving the reason.', 'If needed, post a new journal with the right figures.'],
+      },
+      {
+        title: 'Clear the exceptions',
+        steps: [
+          'Open Books › Exceptions.',
+          'Held entries in dollars or pounds need a rate: press "Add rate", save the rate for that date, then "Try again".',
+          'Stock with no cost: enter the cost of one unit and press "Post".',
+          'Unallocated expense categories: choose the account and press "Move". Later expenses of that category post there directly.',
+        ],
+      },
+      {
+        title: 'Read the books',
+        steps: [
+          'Books › Trial Balance shows every account’s balance as at a date; it must read "Balanced".',
+          'Select an account name to open its General Ledger: every posted line with a running balance.',
+          'Press "Excel" to download either report, or "Print".',
+        ],
+      },
+    ],
+    goodToKnow: [
+      'Posted entries can never be edited or deleted, by anyone: the database refuses it.',
+      'Brackets mean a credit balance.',
+      'Name expense categories like the accounts in the Chart of Accounts (the category box suggests them) so they post to the right account straight away.',
+      'Foreign-currency records keep their dollar or pound amounts beside the cedi amounts, converted at the latest rate on or before their date.',
     ],
   },
 
