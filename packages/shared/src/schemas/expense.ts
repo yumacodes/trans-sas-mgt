@@ -74,6 +74,13 @@ export const expenseInputSchema = z.object({
   paymentReference: optionalText(100),
   description: optionalText(2000),
   branchId: uuid.nullable().optional(),
+  /** The fixed category; its name is stored in `category`. */
+  categoryId: uuid.nullable().optional(),
+  /** The category's extra fields, by key. */
+  details: z.record(z.string(), z.string().trim().max(200)).optional(),
+  /** The period a prepaid category (rent, insurance) covers. */
+  periodFrom: isoDate.nullable().optional(),
+  periodTo: isoDate.nullable().optional(),
 });
 export type ExpenseInput = z.input<typeof expenseInputSchema>;
 
@@ -108,10 +115,112 @@ export interface ExpenseDto {
   description: string | null;
   status: ExpenseStatus;
   statusReason: string | null;
+  categoryId: string | null;
+  details: Record<string, string>;
+  periodFrom: string | null;
+  periodTo: string | null;
   branch: { id: string; code: string; name: string } | null;
   recordedBy: string;
   approvedBy: string | null;
   approvedAt: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+// ── Categories ──────────────────────────────────────────────────────────────
+
+export const EXPENSE_FIELD_TYPES = ['text', 'number', 'date', 'month'] as const;
+export type ExpenseFieldType = (typeof EXPENSE_FIELD_TYPES)[number];
+export const EXPENSE_FIELD_TYPE_LABELS: Record<ExpenseFieldType, string> = {
+  text: 'Text',
+  number: 'Number',
+  date: 'Date',
+  month: 'Month',
+};
+
+/** An extra detail a category asks for, such as the vehicle for fuel. */
+export interface ExpenseCategoryField {
+  key: string;
+  label: string;
+  type: ExpenseFieldType;
+  required: boolean;
+}
+
+export const expenseCategoryFieldSchema = z.object({
+  key: z.string().trim().regex(/^[a-z][a-z0-9_]{0,39}$/, 'Use lower-case letters, numbers and _.'),
+  label: requiredText('Label', 60),
+  type: z.enum(EXPENSE_FIELD_TYPES),
+  required: z.boolean(),
+});
+
+export const expenseCategoryInputSchema = z.object({
+  name: requiredText('Name', 100),
+  kinds: z.array(z.enum(EXPENSE_KINDS)).min(1, 'Choose at least one record type.'),
+  accountId: uuid,
+  fields: z
+    .array(expenseCategoryFieldSchema)
+    .max(8, 'At most 8 extra fields.')
+    .refine((f) => new Set(f.map((x) => x.key)).size === f.length, 'Two fields have the same key.'),
+  monthly: z.boolean(),
+  prepaid: z.boolean(),
+  isActive: z.boolean(),
+  sortOrder: z.coerce.number().int().min(0).max(9999),
+});
+export type ExpenseCategoryInput = z.input<typeof expenseCategoryInputSchema>;
+
+export interface ExpenseCategoryDto {
+  id: string;
+  name: string;
+  kinds: ExpenseKind[];
+  account: { id: string; code: string; name: string };
+  fields: ExpenseCategoryField[];
+  monthly: boolean;
+  prepaid: boolean;
+  isActive: boolean;
+  sortOrder: number;
+  /** Records using it; a used category can be hidden but not deleted. */
+  used: number;
+}
+
+/** A key for a field from its label: "Bill month" becomes bill_month. */
+export const fieldKeyFor = (label: string) =>
+  label
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '_')
+    .replace(/^_+|_+$/g, '')
+    .replace(/^([0-9])/, 'f_$1')
+    .slice(0, 40) || 'field';
+
+const FIELD_FORMATS: Record<ExpenseFieldType, { re: RegExp; message: string }> = {
+  text: { re: /^[\s\S]*$/, message: '' },
+  number: { re: /^-?\d+(\.\d+)?$/, message: 'Enter a number.' },
+  date: { re: /^\d{4}-\d{2}-\d{2}$/, message: 'Enter a date.' },
+  month: { re: /^\d{4}-(0[1-9]|1[0-2])$/, message: 'Enter a month.' },
+};
+
+/**
+ * Check a record's details against its category. Returns the details to store (only the
+ * category's keys, trimmed, empty ones left out) and an error per field key.
+ */
+export function checkExpenseDetails(fields: ExpenseCategoryField[], details: Record<string, string> | undefined) {
+  const clean: Record<string, string> = {};
+  const errors: Record<string, string> = {};
+  for (const f of fields) {
+    const value = (details?.[f.key] ?? '').trim();
+    if (!value) {
+      if (f.required) errors[f.key] = `Enter the ${f.label.toLowerCase()}.`;
+      continue;
+    }
+    const format = FIELD_FORMATS[f.type];
+    if (!format.re.test(value)) errors[f.key] = format.message;
+    else clean[f.key] = value;
+  }
+  return { clean, errors };
+}
+
+/** Months from one ISO date to another, both included: 2026-01-15 to 2026-03-01 is 3. */
+export function monthsCovered(from: string, to: string) {
+  const [fy, fm] = from.split('-').map(Number);
+  const [ty, tm] = to.split('-').map(Number);
+  return (ty! - fy!) * 12 + (tm! - fm!) + 1;
 }

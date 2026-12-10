@@ -9,8 +9,14 @@ import {
   expenseListQuerySchema,
   expenseStatusSchema,
   expenseUpdateSchema,
+  checkExpenseDetails,
+  monthsCovered,
   uuid,
+  type ExpenseCategoryDto,
+  type ExpenseCategoryField,
   type ExpenseDto,
+  type ExpenseInput,
+  type ExpenseKind,
 } from '@tsm/shared';
 import { z } from 'zod';
 import { can, getAuth, requirePermission, type AuthContext } from '../middleware/auth';
@@ -29,7 +35,7 @@ import { notifyPermission } from '../services/notifications';
 import { getCompanySettings } from '../services/company-settings';
 import { pdfCompany } from '../services/pdf-company';
 import { deleteRecord, onlyWhen } from '../services/delete-record';
-import { postExpense, reverseFromSource } from '../services/ledger-posting';
+import { postExpense, postToLedger, reverseFromSource } from '../services/ledger-posting';
 
 /**
  * General expenses and Tender-In / Tender-Out transactions. Records are never deleted:
@@ -61,6 +67,10 @@ function toDto(e: ExpenseRow): ExpenseDto {
     description: e.description,
     status: e.status,
     statusReason: e.statusReason,
+    categoryId: e.categoryId,
+    details: (e.details ?? {}) as Record<string, string>,
+    periodFrom: e.periodFrom ? isoDateOnly(e.periodFrom) : null,
+    periodTo: e.periodTo ? isoDateOnly(e.periodTo) : null,
     branch: e.branch,
     recordedBy: e.createdBy.fullName.trim(),
     approvedBy: e.approvedBy?.fullName.trim() ?? null,
@@ -88,34 +98,60 @@ async function checkBranch(tx: Tx, ctx: AuthContext, branchId: string | null | u
 
 expensesRouter.use(requirePermission('expenses.read'));
 
+const fieldError = (field: string, message: string) => new AppError('VALIDATION_FAILED', message, { [field]: message });
+
 /**
- * Suggestions for the form's category: the chart of accounts' names first (a category named
- * like an account posts straight to it in the books), then categories already used.
+ * The category a record is saved under, its details and the period it covers. Every record
+ * is saved under one of the fixed categories; a prepaid one (rent, insurance) needs the
+ * period it pays for, which the month-end run spreads it over.
  */
+async function resolveCategory(tx: Tx, kind: ExpenseKind, input: Pick<ExpenseInput, 'categoryId' | 'details' | 'periodFrom' | 'periodTo'>) {
+  if (!input.categoryId) throw fieldError('categoryId', 'Choose a category.');
+  const category = await tx.expenseCategory.findUnique({ where: { id: input.categoryId } });
+  if (!category || !category.isActive || !category.kinds.includes(kind)) throw fieldError('categoryId', 'Choose a category from the list.');
+  const { clean, errors } = checkExpenseDetails(category.fields as unknown as ExpenseCategoryField[], input.details);
+  const first = Object.keys(errors)[0];
+  if (first) {
+    throw new AppError('VALIDATION_FAILED', errors[first]!, Object.fromEntries(Object.entries(errors).map(([k, v]) => [`details.${k}`, v])));
+  }
+  let periodFrom: Date | null = null;
+  let periodTo: Date | null = null;
+  if (category.prepaid) {
+    if (!input.periodFrom) throw fieldError('periodFrom', 'Enter the first day this payment covers.');
+    if (!input.periodTo) throw fieldError('periodTo', 'Enter the last day this payment covers.');
+    if (input.periodTo < input.periodFrom) throw fieldError('periodTo', 'The period can’t end before it starts.');
+    if (monthsCovered(input.periodFrom, input.periodTo) > 120) throw fieldError('periodTo', 'A payment can cover at most 10 years.');
+    periodFrom = dateFromIso(input.periodFrom);
+    periodTo = dateFromIso(input.periodTo);
+  }
+  return { categoryId: category.id, category: category.name, details: clean, periodFrom, periodTo };
+}
+
+function categoryDto(c: Prisma.ExpenseCategoryGetPayload<{ include: { account: { select: { id: true; code: true; name: true } } } }>, used = 0): ExpenseCategoryDto {
+  return {
+    id: c.id,
+    name: c.name,
+    kinds: c.kinds,
+    account: c.account,
+    fields: c.fields as unknown as ExpenseCategoryField[],
+    monthly: c.monthly,
+    prepaid: c.prepaid,
+    isActive: c.isActive,
+    sortOrder: c.sortOrder,
+    used,
+  };
+}
+export { categoryDto as expenseCategoryDto };
+
+/** The categories the form offers for a kind of record, in the Account Officer's order. */
 expensesRouter.get('/categories', async (req, res) => {
   const { kind } = parse(z.object({ kind: z.enum(EXPENSE_KINDS) }), req.query);
-  const [accounts, rows] = await Promise.all([
-    prisma.ledgerAccount.findMany({
-      where: { type: { in: kind === 'tender_in' ? ['income', 'expense'] : ['expense'] }, isPosting: true, isActive: true, systemKey: null },
-      select: { name: true },
-      orderBy: { code: 'asc' },
-    }),
-    prisma.expense.findMany({
-      where: { kind },
-      distinct: ['category'],
-      select: { category: true },
-      orderBy: { category: 'asc' },
-      take: 50,
-    }),
-  ]);
-  const seen = new Set<string>();
-  const names = [...accounts.map((a) => a.name), ...rows.map((r) => r.category)].filter((n) => {
-    const key = n.trim().toLowerCase();
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
+  const rows = await prisma.expenseCategory.findMany({
+    where: { isActive: true, kinds: { has: kind } },
+    include: { account: { select: { id: true, code: true, name: true } } },
+    orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
   });
-  ok(res, names);
+  ok(res, rows.map((c) => categoryDto(c)));
 });
 
 expensesRouter.get('/', async (req, res) => {
@@ -173,6 +209,7 @@ expensesRouter.post('/', requirePermission('expenses.manage'), idempotent, async
   const input = parse(expenseInputSchema, req.body);
   const row = await prisma.$transaction(async (tx) => {
     await checkBranch(tx, ctx, input.branchId);
+    const chosen = await resolveCategory(tx, input.kind, input);
     const number = await nextDocumentNumber(tx, 'expense', { date: dateFromIso(input.transactionDate) });
     const expense = await tx.expense.create({
       data: {
@@ -181,7 +218,7 @@ expensesRouter.post('/', requirePermission('expenses.manage'), idempotent, async
         transactionDate: dateFromIso(input.transactionDate),
         currency: input.currency,
         amount: input.amount,
-        category: input.category,
+        ...chosen,
         counterparty: input.counterparty ?? null,
         tenderReference: input.tenderReference ?? null,
         paymentMethod: input.paymentMethod,
@@ -201,7 +238,7 @@ expensesRouter.post('/', requirePermission('expenses.manage'), idempotent, async
     await notifyPermission(tx, 'expenses.approve', expense.branchId, ctx.profileId, {
       type: 'expense_approval',
       title: `${expense.number} is awaiting approval`,
-      body: `${input.currency} ${input.amount}, ${input.category}`,
+      body: `${input.currency} ${input.amount}, ${chosen.category}`,
       link: `/expenses/${expense.kind.replace('_', '-')}?status=pending`,
       dedupeKey: `expense-approval:${expense.id}`,
     });
@@ -220,13 +257,14 @@ expensesRouter.put('/:id', requirePermission('expenses.manage'), async (req, res
       throw invalidState('Only records awaiting approval can be edited. Void it and record a new one instead.');
     }
     await checkBranch(tx, ctx, input.branchId);
+    const chosen = await resolveCategory(tx, before.kind, input);
     const updated = await tx.expense.update({
       where: { id },
       data: {
         transactionDate: dateFromIso(input.transactionDate),
         currency: input.currency,
         amount: input.amount,
-        category: input.category,
+        ...chosen,
         counterparty: input.counterparty ?? null,
         tenderReference: input.tenderReference ?? null,
         paymentMethod: input.paymentMethod,
@@ -288,6 +326,7 @@ expensesRouter.post('/:id/status', requirePermission('expenses.approve'), async 
         source: 'expense', sourceType: 'expense', sourceId: id, date: new Date(),
         reason: `expense ${status}${reason ? `: ${reason}` : ''}`, actorId: ctx.profileId,
       });
+      await unwindReleases(tx, before, ctx.profileId);
     }
     await recordAudit(tx, actorFrom(req), {
       action: 'expense.status_changed',
@@ -311,3 +350,31 @@ expensesRouter.delete('/:id', requirePermission('expenses.manage'), async (req, 
   });
   res.status(204).end();
 });
+
+/**
+ * A prepaid record voided after month-end runs had charged part of it: the reversal above
+ * takes the whole payment out of Prepaid expenses, so what was already charged comes back
+ * off the expense account into Prepaid, leaving both as if it had never been paid.
+ */
+async function unwindReleases(tx: Tx, expense: ExpenseRow, actorId: string) {
+  const releases = await tx.prepaymentRelease.findMany({ where: { expenseId: expense.id }, select: { amount: true } });
+  const total = releases.reduce((s, r) => s + Number(r.amount), 0);
+  if (!total || !expense.categoryId) return;
+  const category = await tx.expenseCategory.findUnique({ where: { id: expense.categoryId }, select: { accountId: true } });
+  if (!category) return;
+  const amount = total.toFixed(2);
+  await postToLedger(tx, {
+    source: 'expense',
+    sourceType: 'expense_release_reversal',
+    sourceId: expense.id,
+    date: new Date(),
+    currency: 'GHS',
+    actorId,
+    memo: `${expense.number} voided: months already charged to ${expense.category} taken back`,
+    reference: expense.number,
+    lines: [
+      { account: 'prepaid_expenses', debit: amount, branchId: expense.branchId, description: expense.category },
+      { account: { id: category.accountId }, credit: amount, branchId: expense.branchId, description: expense.category },
+    ],
+  });
+}

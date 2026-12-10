@@ -219,7 +219,7 @@ export const routes: RouteObject[] = [
           { path: 'statements-of-account', element: <PartyStatementPage />, handle: h('Statements of Account', 'Accounting') },
           { path: 'bank', element: <BankPage />, handle: h('Bank Reconciliation', 'Accounting') },
           { path: 'assets', element: <FixedAssetsPage />, handle: h('Fixed Assets', 'Accounting') },
-          { path: 'depreciation', element: <DepreciationPage />, handle: h('Depreciation', 'Accounting') },
+          { path: 'depreciation', element: <DepreciationPage />, handle: h('Month-end run', 'Accounting') },
           { path: 'accounts', element: <ChartOfAccountsPage />, handle: h('Chart of Accounts', 'Accounting') },
           { path: 'journals', element: <JournalsPage />, handle: h('Journals', 'Accounting') },
           { path: 'general-ledger', element: <GeneralLedgerPage />, handle: h('General Ledger', 'Accounting') },

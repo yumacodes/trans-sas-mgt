@@ -25,6 +25,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { api, errorMessage } from '@/lib/api';
 import { formatDate, todayIso } from '@/lib/format';
 import { qk } from '@/lib/queryKeys';
+import { ExpenseCategoriesSection } from './ExpenseCategoriesSection';
 import { LedgerTable } from './LedgerTable';
 import { accountLabel, ghs, useFxRates, useLedgerAccountOptions, useLedgerExceptions, useLedgerSettings } from './ledgerData';
 
@@ -424,6 +425,12 @@ export function LedgerSettingsPage() {
                 ]}
               />
             )}
+          </Section>
+          <Section
+            title="Expense categories"
+            description="The list staff choose from when recording an expense, the account each one posts to, and the extra details it asks for. Changing an account affects records approved from now on."
+          >
+            <ExpenseCategoriesSection />
           </Section>
         </div>
       )}

@@ -787,13 +787,24 @@ model Expense {
   createdAt        DateTime      @default(now()) @db.Timestamptz(6)
   updatedAt        DateTime      @updatedAt @db.Timestamptz(6)
 
-  branch     Branch?      @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  createdBy  UserProfile  @relation("ExpenseRecordedBy", fields: [createdById], references: [id], onDelete: Restrict)
-  approvedBy UserProfile? @relation("ExpenseApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
+  /// The fixed category it was recorded under; empty on records from before categories.
+  categoryId String?   @db.Uuid
+  /// The category's extra fields, by key.
+  details    Json      @default("{}")
+  /// The period a prepaid category (rent, insurance) covers; spread over it month by month.
+  periodFrom DateTime? @db.Date
+  periodTo   DateTime? @db.Date
+
+  branch          Branch?             @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  expenseCategory ExpenseCategory?    @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  releases        PrepaymentRelease[]
+  createdBy       UserProfile         @relation("ExpenseRecordedBy", fields: [createdById], references: [id], onDelete: Restrict)
+  approvedBy      UserProfile?        @relation("ExpenseApprovedBy", fields: [approvedById], references: [id], onDelete: Restrict)
 
   @@index([kind, transactionDate])
   @@index([kind, status])
   @@index([branchId])
+  @@index([categoryId])
   @@index([number(ops: raw("gin_trgm_ops"))], map: "expenses_number_trgm", type: Gin)
   @@index([counterparty(ops: raw("gin_trgm_ops"))], map: "expenses_counterparty_trgm", type: Gin)
   @@map("expenses")
@@ -1591,6 +1602,7 @@ model LedgerAccount {
   assetCategories        AssetCategory[]      @relation("AssetCategoryAccount")
   assetExpenseCategories AssetCategory[]      @relation("AssetCategoryExpense")
   assetProceeds          FixedAsset[]         @relation("AssetProceedsAccount")
+  expenseCategories      ExpenseCategory[]
 
   @@map("ledger_accounts")
 }
@@ -2020,7 +2032,8 @@ model DepreciationRun {
   createdById String   @db.Uuid
   createdAt   DateTime @default(now()) @db.Timestamptz(6)
 
-  charges AssetDepreciation[]
+  charges  AssetDepreciation[]
+  releases PrepaymentRelease[]
 
   @@map("depreciation_runs")
 }
@@ -2053,4 +2066,46 @@ model AssetIgnoredLine {
   journalLine JournalLine @relation(fields: [journalLineId], references: [id], onDelete: Restrict)
 
   @@map("asset_ignored_lines")
+}
+
+/// The fixed list the expense form offers, each posting to its own account and asking for
+/// the details that kind of spending needs.
+model ExpenseCategory {
+  id        String        @id @default(uuid()) @db.Uuid
+  name      String        @unique
+  kinds     ExpenseKind[]
+  accountId String        @db.Uuid
+  /// [{ key, label, type: text | number | date | month, required }]
+  fields    Json          @default("[]")
+  /// Expected every month; Accounting home says when a month has none.
+  monthly   Boolean       @default(false)
+  /// Paid in advance for a period (rent, insurance), and charged month by month over it.
+  prepaid   Boolean       @default(false)
+  isActive  Boolean       @default(true)
+  sortOrder Int           @default(0)
+  createdAt DateTime      @default(now()) @db.Timestamptz(6)
+  updatedAt DateTime      @updatedAt @db.Timestamptz(6)
+
+  account  LedgerAccount @relation(fields: [accountId], references: [id], onDelete: Restrict)
+  expenses Expense[]
+
+  @@index([accountId])
+  @@map("expense_categories")
+}
+
+/// One month of a prepaid expense charged to its expense account by a month-end run.
+model PrepaymentRelease {
+  id        String   @id @default(uuid()) @db.Uuid
+  expenseId String   @db.Uuid
+  /// First day of the month charged.
+  month     DateTime @db.Date
+  amount    Decimal  @db.Decimal(18, 2)
+  runId     String   @db.Uuid
+
+  expense Expense         @relation(fields: [expenseId], references: [id], onDelete: Restrict)
+  run     DepreciationRun @relation(fields: [runId], references: [id], onDelete: Cascade)
+
+  @@unique([expenseId, month])
+  @@index([runId])
+  @@map("prepayment_releases")
 }

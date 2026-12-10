@@ -67,7 +67,7 @@ export const MENU_TABS = [
   { id: 'books-bank', label: 'Bank reconciliation', section: 'Accounting (Account Officer only)', paths: ['/accounting/bank'], see: ['ledger.use'] },
   {
     id: 'books-assets',
-    label: 'Fixed assets and depreciation',
+    label: 'Fixed assets and month-end run',
     section: 'Accounting (Account Officer only)',
     paths: ['/accounting/assets', '/accounting/depreciation'],
     see: ['ledger.use'],

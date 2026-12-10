@@ -723,11 +723,23 @@ export const MANUAL: ManualSection[] = [
         tip: 'Registering an asset posts nothing: its cost is already in the books. Its cost and opening value must match the opening balances.',
       },
       {
-        title: 'Charge depreciation each month',
+        title: 'Do the month-end run',
         steps: [
-          'Open Accounting › Depreciation. It shows the next month to charge, by category and by asset.',
+          'Open Accounting › Month-end run. It shows the next month to post: depreciation by category and asset, and the month’s share of prepaid rent, insurance and licences.',
           'Press "Post". One journal is posted for the month; months go in order and none can be charged twice.',
           'A missed month is caught up in the next one. Only the latest month can be undone.',
+          '"Prepaid expenses being spread" lists each advance payment with what has been charged and what is still prepaid.',
+        ],
+        tip: 'Voiding a prepaid expense also takes back the months already charged.',
+      },
+      {
+        title: 'Manage expense categories',
+        steps: [
+          'Open Accounting › Settings › Expense categories. The list starts with the lines of the finance workbook.',
+          'Press "Add category" or the pencil to choose the name, the record types it is for, and the account it posts to.',
+          'Add the extra fields staff must fill in, and tick "Expected every month" for bills such as electricity: Accounting home then says when a month has none.',
+          'Tick "Paid in advance" for rent, insurance and the like so they are spread over the period paid for.',
+          'Untick "In use" to hide a category; one no record uses can be deleted.',
         ],
       },
       {
@@ -848,7 +860,7 @@ export const MANUAL: ManualSection[] = [
         steps: [
           { label: 'Sale confirmed', note: 'Receivables (the client) against Sales and VAT & levies payable. Cancelling or rejecting it reverses this.' },
           { label: 'Payment recorded', note: 'The method’s bank or cash account against Receivables. Reversing the payment reverses this.' },
-          { label: 'Expense approved', note: 'The account named like its category against the method’s account (Tender-In the other way round). Voiding reverses it.' },
+          { label: 'Expense approved', note: 'Its category’s account against the method’s account (Tender-In the other way round). Rent or insurance paid for later months goes to Prepaid expenses and the month-end run charges it month by month. Voiding reverses it.' },
           { label: 'Stock moved', note: 'Goods received: Inventory and Input tax against Payables. Sold: Cost of goods sold against Inventory. Transfers go through Stock in transit.' },
         ],
       },
@@ -907,7 +919,7 @@ export const MANUAL: ManualSection[] = [
     goodToKnow: [
       'Posted entries can never be edited or deleted, by anyone: the database refuses it.',
       'Brackets mean a credit balance.',
-      'Name expense categories like the accounts in the Chart of Accounts (the category box suggests them) so they post to the right account straight away.',
+      'Every expense category posts to its own account, set under Accounting › Settings › Expense categories. Changing the account affects records approved from then on.',
       'Foreign-currency records keep their dollar or pound amounts beside the cedi amounts, converted at the latest rate on or before their date.',
     ],
   },
@@ -940,9 +952,12 @@ export const MANUAL: ManualSection[] = [
         title: 'Record an expense',
         steps: [
           'Open General, Tender-In or Tender-Out.',
-          'Press the new-record button and enter the date, category, amount, payment method and description.',
-          'Attach the receipt under "Files", then save.',
+          'Press the new-record button and choose the category from the list (Fuel, Electricity, Rent and so on). The form shows the account it posts to.',
+          'Fill in what that category asks for: the vehicle for fuel, the bill month for electricity, the premises for rent. Fields marked * are required.',
+          'For rent, insurance and licences, enter the period the payment covers. Paid for several months ahead, it is charged as an expense month by month.',
+          'Enter the amount, payment method and description, attach the receipt under "Files", then save.',
         ],
+        tip: 'The category list is kept by the Account Officer under Accounting › Settings › Expense categories.',
       },
       {
         title: 'Approve expenses',

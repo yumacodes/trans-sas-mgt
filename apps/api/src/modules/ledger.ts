@@ -55,6 +55,7 @@ import { longDate } from '../services/ledger-statements';
 import { ledgerReportsRouter } from './ledger-reports';
 import { booksAssetsRouter } from './books-assets';
 import { booksBankRouter } from './books-bank';
+import { booksExpenseCategoriesRouter } from './books-expense-categories';
 import { booksPayablesRouter } from './books-payables';
 
 /**
@@ -1212,6 +1213,7 @@ ledgerRouter.use(ledgerReportsRouter);
 ledgerRouter.use(booksPayablesRouter);
 ledgerRouter.use(booksBankRouter);
 ledgerRouter.use(booksAssetsRouter);
+ledgerRouter.use(booksExpenseCategoriesRouter);
 
 /** Payment methods in a fixed order, for the settings screen. */
 export const LEDGER_PAYMENT_METHODS = PAYMENT_METHODS;

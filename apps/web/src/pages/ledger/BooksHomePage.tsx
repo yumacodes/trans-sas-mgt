@@ -235,7 +235,12 @@ export default function BooksHomePage() {
                 : `${a.unregisteredAssets} asset ${a.unregisteredAssets === 1 ? 'purchase is' : 'purchases are'} not in the register`}
             </Attention>
             <Attention ok={!a.depreciationDue} to="/accounting/depreciation">
-              {a.depreciationDue ? `Depreciation for ${monthLabel(a.depreciationDue)} is due` : 'Depreciation is up to date'}
+              {a.depreciationDue ? `The month-end run for ${monthLabel(a.depreciationDue)} is due` : 'Month-end runs are up to date'}
+            </Attention>
+            <Attention ok={!a.missingMonthly} to="/expenses/general">
+              {a.missingMonthly
+                ? `Nothing recorded for ${monthLabel(a.missingMonthly.month)}: ${a.missingMonthly.categories.join(', ')}`
+                : 'Monthly bills are all recorded for last month'}
             </Attention>
             <Attention ok={a.unlockedMonths === 0} to="/accounting/settings">
               <span className="inline-flex items-center gap-1">

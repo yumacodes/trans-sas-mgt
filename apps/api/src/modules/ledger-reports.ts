@@ -1,4 +1,5 @@
 import { Router } from 'express';
+import { firstPrepaidMonth } from '../services/prepayments';
 import { Prisma } from '@prisma/client';
 import {
   STATEMENT_TITLES,
@@ -505,9 +506,25 @@ async function phaseThreeAttention(today: string, weekAhead: string) {
     prisma.fixedAsset.findFirst({ where: { status: 'active' }, orderBy: { purchaseDate: 'asc' }, select: { purchaseDate: true } }),
   ]);
   let depreciationDue: string | null = null;
-  if (assets) {
-    const next = lastRun ? addMonths(isoDateOnly(lastRun.month), 1).slice(0, 7) : addMonths(monthStart(isoDateOnly(assets.purchaseDate)), 1).slice(0, 7);
-    if (next <= lastMonth) depreciationDue = next;
+  const firstPrepaid = await firstPrepaidMonth(prisma);
+  if (assets || firstPrepaid || lastRun) {
+    const firstAsset = assets ? addMonths(monthStart(isoDateOnly(assets.purchaseDate)), 1).slice(0, 7) : null;
+    const first = [firstAsset, firstPrepaid].filter((m): m is string => Boolean(m)).sort()[0];
+    const next = lastRun ? addMonths(isoDateOnly(lastRun.month), 1).slice(0, 7) : first;
+    if (next && next <= lastMonth) depreciationDue = next;
+  }
+  // Monthly bills with nothing recorded for last month (only once the books cover it).
+  let missingMonthly: { month: string; categories: string[] } | null = null;
+  const settings = await prisma.ledgerSettings.findUnique({ where: { id: 1 }, select: { booksStartDate: true } });
+  if (settings && isoDateOnly(settings.booksStartDate).slice(0, 7) <= lastMonth) {
+    const from = dateFromIso(`${lastMonth}-01`);
+    const to = dateFromIso(addDays(monthStart(today), -1));
+    const missing = await prisma.expenseCategory.findMany({
+      where: { isActive: true, monthly: true, expenses: { none: { status: { in: ['pending', 'approved'] }, transactionDate: { gte: from, lte: to } } } },
+      orderBy: [{ sortOrder: 'asc' }, { name: 'asc' }],
+      select: { name: true },
+    });
+    if (missing.length) missingMonthly = { month: lastMonth, categories: missing.map((m) => m.name) };
   }
   return {
     reconciled: new Map(recs.map((r) => [r.accountId, r._max.date ? isoDateOnly(r._max.date) : null])),
@@ -518,6 +535,7 @@ async function phaseThreeAttention(today: string, weekAhead: string) {
       clientsOver60: clients.rows.filter((r) => Number(r.buckets.d61_90) > 0 || Number(r.buckets.over_90) > 0).length,
       unregisteredAssets: Number(unregistered[0]?.n ?? 0),
       depreciationDue,
+      missingMonthly,
     },
   };
 }

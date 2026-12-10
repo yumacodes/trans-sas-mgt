@@ -303,29 +303,48 @@ export async function expenseAccountFor(tx: Tx, category: string, types: ('expen
   return match ? { id: match.id } : ('unallocated_expense' as const);
 }
 
+/** Whether a record is paid in advance for later months, and so goes to Prepaid expenses first. */
+export function isPrepayment(expense: { transactionDate: Date; periodFrom: Date | null; periodTo: Date | null }, prepaidCategory: boolean) {
+  if (!prepaidCategory || !expense.periodFrom || !expense.periodTo) return false;
+  const from = dayOf(expense.periodFrom).slice(0, 7);
+  const to = dayOf(expense.periodTo).slice(0, 7);
+  return from !== to && to > dayOf(expense.transactionDate).slice(0, 7);
+}
+
 /**
  * Approved expense record. General and Tender-Out are money paid out of the method's
  * account; Tender-In is money received into it (a bid security returned, say), credited to
- * the account its category names.
+ * the account its category names. Rent, insurance and the like paid for several months
+ * ahead go to Prepaid expenses; the month-end run charges them month by month.
  */
 export async function postExpense(
   tx: Tx,
   expense: {
     id: string; number: string; kind: 'general' | 'tender_in' | 'tender_out'; transactionDate: Date; amount: Amount;
     currency: string; category: string; paymentMethod: PaymentMethod; branchId: string | null; counterparty: string | null;
+    categoryId?: string | null; periodFrom?: Date | null; periodTo?: Date | null;
   },
   actorId: string | null,
 ) {
   const settings = await ledgerSettings(tx);
   if (!settings) return null;
   const moneyIn = expense.kind === 'tender_in';
-  const account = await expenseAccountFor(tx, expense.category, moneyIn ? ['income', 'expense'] : ['expense']);
-  const category = { account, description: expense.category, branchId: expense.branchId };
+  const fixed = expense.categoryId
+    ? await tx.expenseCategory.findUnique({ where: { id: expense.categoryId }, select: { accountId: true, prepaid: true } })
+    : null;
+  const prepaid = Boolean(fixed) && !moneyIn && isPrepayment({ transactionDate: expense.transactionDate, periodFrom: expense.periodFrom ?? null, periodTo: expense.periodTo ?? null }, fixed!.prepaid);
+  const account: PostingLine['account'] = prepaid
+    ? 'prepaid_expenses'
+    : fixed
+      ? { id: fixed.accountId }
+      : await expenseAccountFor(tx, expense.category, moneyIn ? ['income', 'expense'] : ['expense']);
+  const period = prepaid ? ` for ${dayOf(expense.periodFrom!)} to ${dayOf(expense.periodTo!)}` : '';
+  const category = { account, description: `${expense.category}${period}`, branchId: expense.branchId };
   const bank = { account: { id: settings.methodAccounts[expense.paymentMethod] }, branchId: expense.branchId };
   return postToLedger(tx, {
     source: 'expense', sourceType: 'expense', sourceId: expense.id, date: expense.transactionDate,
     currency: expense.currency, actorId,
-    memo: `${moneyIn ? 'Tender-In' : expense.kind === 'tender_out' ? 'Tender-Out' : 'Expense'} ${expense.number}: ${expense.category}${expense.counterparty ? ` (${expense.counterparty})` : ''}`,
+    memo: `${moneyIn ? 'Tender-In' : expense.kind === 'tender_out' ? 'Tender-Out' : 'Expense'} ${expense.number}: ${expense.category}${period}${expense.counterparty ? ` (${expense.counterparty})` : ''}`,
     reference: expense.number,
     lines: moneyIn
       ? [{ ...bank, debit: expense.amount }, { ...category, credit: expense.amount }]

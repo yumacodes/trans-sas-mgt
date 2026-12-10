@@ -1,4 +1,4 @@
-import { useEffect, useId } from 'react';
+import { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { z } from 'zod';
@@ -9,6 +9,9 @@ import {
   PAYMENT_METHOD_LABELS,
   PROFORMA_CURRENCIES,
   PROFORMA_CURRENCY_LABELS,
+  monthsCovered,
+  type ExpenseCategoryDto,
+  type ExpenseCategoryField,
   type ExpenseDto,
   type ExpenseKind,
   type ExpenseUpdateInput,
@@ -52,8 +55,14 @@ function toFormValues(expense?: ExpenseDto | null): ExpenseUpdateInput {
     paymentReference: expense?.paymentReference ?? '',
     description: expense?.description ?? '',
     branchId: expense?.branch?.id ?? null,
+    categoryId: expense?.categoryId ?? null,
+    details: expense?.details ?? {},
+    periodFrom: expense?.periodFrom ?? null,
+    periodTo: expense?.periodTo ?? null,
   };
 }
+
+const INPUT_TYPE: Record<ExpenseCategoryField['type'], string> = { text: 'text', number: 'text', date: 'date', month: 'month' };
 
 interface Props {
   kind: ExpenseKind;
@@ -69,14 +78,13 @@ export function ExpenseFormDialog({ kind, open, onOpenChange, expense }: Props) 
   const idem = useIdempotencyKey();
   const recovery = useKeepInput();
   const branches = useBranchOptions();
-  const listId = useId();
   const isEdit = Boolean(expense);
   const isTender = kind !== 'general';
   const label = EXPENSE_KIND_LABELS[kind];
 
   const categories = useQuery({
     queryKey: [...qk.expenses, 'categories', kind],
-    queryFn: ({ signal }) => api.get<string[]>('/expenses/categories', { kind }, signal),
+    queryFn: ({ signal }) => api.get<ExpenseCategoryDto[]>('/expenses/categories', { kind }, signal),
     enabled: open,
     staleTime: 60_000,
   });
@@ -90,6 +98,17 @@ export function ExpenseFormDialog({ kind, open, onOpenChange, expense }: Props) 
   useEffect(() => {
     if (open && !recovery.restoring()) form.reset(toFormValues(expense));
   }, [open, recovery, expense, form]);
+
+  const categoryId = form.watch('categoryId');
+  const chosen = categories.data?.find((c) => c.id === categoryId) ?? null;
+  // The category's name is stored with the record, so lists read without a lookup.
+  useEffect(() => {
+    if (chosen) form.setValue('category', chosen.name, { shouldValidate: form.formState.isSubmitted });
+  }, [chosen, form]);
+  const periodFrom = form.watch('periodFrom');
+  const periodTo = form.watch('periodTo');
+  const months = chosen?.prepaid && periodFrom && periodTo && periodTo >= periodFrom ? monthsCovered(periodFrom, periodTo) : 0;
+  const detailErrors = (errors.details ?? {}) as Record<string, { message?: string } | undefined>;
 
   const onSubmit = form.handleSubmit(async (values) => {
     // Close straight away; the save carries on in the background.
@@ -105,6 +124,10 @@ export function ExpenseFormDialog({ kind, open, onOpenChange, expense }: Props) 
           success: isEdit ? 'Record updated' : `${label} recorded`,
           optimistic: () => {
             const shown = {
+              categoryId: values.categoryId ?? null,
+              details: values.details ?? {},
+              periodFrom: values.periodFrom ?? null,
+              periodTo: values.periodTo ?? null,
               transactionDate: values.transactionDate,
               currency: values.currency,
               amount: values.amount,
@@ -167,13 +190,20 @@ export function ExpenseFormDialog({ kind, open, onOpenChange, expense }: Props) 
             <Field label="Date" error={errors.transactionDate?.message} required>
               <Input type="date" {...form.register('transactionDate')} />
             </Field>
-            <Field label="Category" error={errors.category?.message} required>
-              <Input
-                autoFocus
-                list={listId}
-                placeholder={isTender ? 'e.g. Bid security, Tender fee' : 'e.g. Fuel, Rent, Utilities'}
-                {...form.register('category')}
-              />
+            <Field
+              label="Category"
+              error={errors.categoryId?.message ?? errors.category?.message}
+              required
+              hint={chosen ? `Posts to ${chosen.account.code} ${chosen.account.name}.` : undefined}
+            >
+              <NativeSelect autoFocus {...form.register('categoryId', { setValueAs: emptyToNull })}>
+                <option value="">{categories.isLoading ? 'Loading…' : 'Choose a category'}</option>
+                {categories.data?.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </NativeSelect>
             </Field>
             <Field label="Currency" error={errors.currency?.message} required>
               <NativeSelect {...form.register('currency')}>
@@ -217,13 +247,34 @@ export function ExpenseFormDialog({ kind, open, onOpenChange, expense }: Props) 
                 ))}
               </NativeSelect>
             </Field>
+            {chosen?.fields.map((f) => (
+              <Field key={f.key} label={f.label} error={detailErrors[f.key]?.message} required={f.required}>
+                <Input
+                  type={INPUT_TYPE[f.type]}
+                  inputMode={f.type === 'number' ? 'decimal' : undefined}
+                  {...form.register(`details.${f.key}`)}
+                />
+              </Field>
+            ))}
+            {chosen?.prepaid && (
+              <>
+                <Field label="Covers from" error={errors.periodFrom?.message} required>
+                  <Input type="date" {...form.register('periodFrom', { setValueAs: emptyToNull })} />
+                </Field>
+                <Field
+                  label="Covers to"
+                  error={errors.periodTo?.message}
+                  required
+                  hint={months > 1 ? `Charged as an expense over ${months} months by the month-end run.` : 'For one month it is charged straight away.'}
+                >
+                  <Input type="date" {...form.register('periodTo', { setValueAs: emptyToNull })} />
+                </Field>
+              </>
+            )}
             <Field label="Description" error={errors.description?.message} className="sm:col-span-2">
               <Textarea rows={3} {...form.register('description')} />
             </Field>
           </FormGrid>
-          <datalist id={listId}>
-            {categories.data?.map((c) => <option key={c} value={c} />)}
-          </datalist>
         </DialogBody>
         <DialogFooter>
           <DialogClose asChild>

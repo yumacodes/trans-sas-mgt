@@ -690,6 +690,8 @@ export interface DepreciationRunDto {
   entryId: string | null;
   entryNumber: string | null;
   assets: number;
+  /** Prepaid expenses charged in the same run. */
+  prepaid: string;
   createdAt: string;
   /** Only the latest run can be undone. */
   canUndo: boolean;
@@ -703,6 +705,11 @@ export interface DepreciationPreviewDto {
   lines: { assetId: string; number: string; name: string; categoryName: string; amount: string }[];
   byCategory: { categoryName: string; expenseAccountLabel: string; amount: string }[];
   total: string;
+  /** Prepaid expenses (rent, insurance) charged by the same run. */
+  prepayments: { expenseId: string; number: string; category: string; accountLabel: string; months: string[]; amount: string }[];
+  prepaymentTotal: string;
+  /** Every prepaid record still being spread. */
+  prepaidSchedule: { expenseId: string; number: string; category: string; periodFrom: string; periodTo: string; total: string; charged: string; remaining: string }[];
 }
 
 export interface AssetRegisterDto {

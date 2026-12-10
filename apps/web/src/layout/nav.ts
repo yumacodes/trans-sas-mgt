@@ -124,7 +124,7 @@ const ITEMS: NavItem[] = [
       { id: 'ledger-ap', label: 'Aged Payables', to: '/accounting/aged-payables', anyOf: ['ledger.use'] },
       { id: 'ledger-soa', label: 'Statements of Account', to: '/accounting/statements-of-account', anyOf: ['ledger.use'] },
       { id: 'ledger-assets', label: 'Fixed Assets', to: '/accounting/assets', anyOf: ['ledger.use'] },
-      { id: 'ledger-dep', label: 'Depreciation', to: '/accounting/depreciation', anyOf: ['ledger.use'] },
+      { id: 'ledger-dep', label: 'Month-end run', to: '/accounting/depreciation', anyOf: ['ledger.use'] },
       { id: 'ledger-accounts', label: 'Chart of Accounts', to: '/accounting/accounts', anyOf: ['ledger.use'] },
       { id: 'ledger-templates', label: 'Templates', to: '/accounting/templates', anyOf: ['ledger.use'] },
       { id: 'ledger-exceptions', label: 'Exceptions', to: '/accounting/exceptions', anyOf: ['ledger.use'] },

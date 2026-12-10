@@ -931,8 +931,8 @@ export function DepreciationPage() {
   return (
     <>
       <PageHeader
-        title="Depreciation"
-        description="Charge each month’s depreciation on the assets in the register. Months go in order, one journal each, and the same month can never be charged twice."
+        title="Month-end run"
+        description="Each month, charge depreciation on the assets in the register and the month’s share of prepaid expenses such as rent and insurance. Months go in order, one journal each, and the same month can never be charged twice."
       />
       <Card className="mb-6 p-5">
         <div className="mb-4 flex flex-wrap items-end gap-3">
@@ -952,39 +952,61 @@ export function DepreciationPage() {
           <Loading />
         ) : p.alreadyRun ? (
           <p className="text-sm">{monthLabel(p.month)} has already been charged.</p>
-        ) : p.lines.length === 0 ? (
-          <EmptyState title={`Nothing to charge for ${monthLabel(p.month)}`} description="No asset in the register depreciates in that month." />
         ) : (
           <div className="space-y-4">
-            <LedgerTable
-              caption={`Depreciation for ${monthLabel(p.month)} by account`}
-              rows={p.byCategory}
-              rowKey={(c) => c.categoryName}
-              columns={[
-                { key: 'cat', header: 'Category', cell: (c) => c.categoryName },
-                { key: 'exp', header: 'Charged to', cell: (c) => c.expenseAccountLabel },
-                { key: 'amount', header: 'Amount', align: 'right', cell: (c) => ghs(c.amount) },
-              ]}
-              footer={[['Total', '', ghs(p.total)]]}
-            />
-            <details className="text-sm">
-              <summary className="cursor-pointer text-accent">Each asset ({p.lines.length})</summary>
-              <LedgerTable
-                caption="Depreciation by asset"
-                rows={p.lines}
-                rowKey={(l) => l.assetId}
-                columns={[
-                  { key: 'n', header: 'Asset', cell: (l) => `${l.number} ${l.name}` },
-                  { key: 'c', header: 'Category', cell: (l) => l.categoryName },
-                  { key: 'a', header: 'Amount', align: 'right', cell: (l) => ghs(l.amount) },
-                ]}
+            {p.lines.length === 0 && p.prepayments.length === 0 && (
+              <EmptyState
+                title={`Nothing to charge for ${monthLabel(p.month)}`}
+                description="No asset depreciates and no prepaid expense falls in that month. Post it anyway to move on to the next month."
               />
-            </details>
+            )}
+            {p.lines.length > 0 && (
+              <>
+                <LedgerTable
+                  caption={`Depreciation for ${monthLabel(p.month)} by account`}
+                  rows={p.byCategory}
+                  rowKey={(c) => c.categoryName}
+                  columns={[
+                    { key: 'cat', header: 'Depreciation', cell: (c) => c.categoryName },
+                    { key: 'exp', header: 'Charged to', cell: (c) => c.expenseAccountLabel },
+                    { key: 'amount', header: 'Amount', align: 'right', cell: (c) => ghs(c.amount) },
+                  ]}
+                  footer={[['Total depreciation', '', ghs(p.total)]]}
+                />
+                <details className="text-sm">
+                  <summary className="cursor-pointer text-accent">Each asset ({p.lines.length})</summary>
+                  <LedgerTable
+                    caption="Depreciation by asset"
+                    rows={p.lines}
+                    rowKey={(l) => l.assetId}
+                    columns={[
+                      { key: 'n', header: 'Asset', cell: (l) => `${l.number} ${l.name}` },
+                      { key: 'c', header: 'Category', cell: (l) => l.categoryName },
+                      { key: 'a', header: 'Amount', align: 'right', cell: (l) => ghs(l.amount) },
+                    ]}
+                  />
+                </details>
+              </>
+            )}
+            {p.prepayments.length > 0 && (
+              <LedgerTable
+                caption={`Prepaid expenses charged for ${monthLabel(p.month)}`}
+                rows={p.prepayments}
+                rowKey={(r) => r.expenseId}
+                columns={[
+                  { key: 'n', header: 'Prepaid expense', cell: (r) => `${r.number} ${r.category}` },
+                  { key: 'm', header: 'Months', cell: (r) => r.months.map(monthLabel).join(', ') },
+                  { key: 'a', header: 'Charged to', cell: (r) => r.accountLabel },
+                  { key: 'amt', header: 'Amount', align: 'right', cell: (r) => ghs(r.amount) },
+                ]}
+                footer={[['Total prepaid expenses', '', '', ghs(p.prepaymentTotal)]]}
+              />
+            )}
             <Button
               disabled={!isNext}
               onClick={async () => {
                 try {
-                  await run(() => api.post('/ledger/depreciation/run', { month: p.month }), { success: `Depreciation for ${monthLabel(p.month)} posted` });
+                  await run(() => api.post('/ledger/depreciation/run', { month: p.month }), { success: `Month-end run for ${monthLabel(p.month)} posted` });
                   setMonth('');
                   refresh(queryClient);
                 } catch {
@@ -1006,7 +1028,7 @@ export function DepreciationPage() {
         ) : !runs.data ? (
           <Loading />
         ) : runs.data.length === 0 ? (
-          <EmptyState title="No depreciation charged yet" description="Each month posted shows here." />
+          <EmptyState title="No month posted yet" description="Each month posted shows here." />
         ) : (
           <LedgerTable
             caption="Depreciation runs"
@@ -1015,7 +1037,8 @@ export function DepreciationPage() {
             columns={[
               { key: 'month', header: 'Month', cell: (r) => monthLabel(r.month) },
               { key: 'assets', header: 'Assets', align: 'right', cell: (r) => r.assets },
-              { key: 'total', header: 'Charged', align: 'right', cell: (r) => ghs(r.total) },
+              { key: 'total', header: 'Depreciation', align: 'right', cell: (r) => ghs(r.total) },
+              { key: 'prepaid', header: 'Prepaid expenses', align: 'right', cell: (r) => ghs(r.prepaid) },
               {
                 key: 'entry',
                 header: 'Journal',
@@ -1044,6 +1067,25 @@ export function DepreciationPage() {
           />
         )}
       </Card>
+      {p && p.prepaidSchedule.length > 0 && (
+        <>
+          <h2 className="mb-3 mt-6 text-base font-semibold">Prepaid expenses being spread</h2>
+          <Card className="overflow-hidden">
+            <LedgerTable
+              caption="Prepaid expenses and what is left to charge"
+              rows={p.prepaidSchedule}
+              rowKey={(r) => r.expenseId}
+              columns={[
+                { key: 'n', header: 'Record', cell: (r) => `${r.number} ${r.category}` },
+                { key: 'p', header: 'Covers', cell: (r) => `${formatDate(r.periodFrom)} to ${formatDate(r.periodTo)}` },
+                { key: 't', header: 'Paid', align: 'right', cell: (r) => ghs(r.total) },
+                { key: 'c', header: 'Charged', align: 'right', cell: (r) => ghs(r.charged) },
+                { key: 'r', header: 'Still prepaid', align: 'right', cell: (r) => ghs(r.remaining) },
+              ]}
+            />
+          </Card>
+        </>
+      )}
       <ConfirmDialog
         open={Boolean(undo)}
         onOpenChange={(o) => !o && setUndo(null)}
@@ -1054,7 +1096,7 @@ export function DepreciationPage() {
         onConfirm={async () => {
           if (!undo) return;
           try {
-            await run(() => api.post(`/ledger/depreciation/runs/${undo.id}/undo`), { success: 'Depreciation undone' });
+            await run(() => api.post(`/ledger/depreciation/runs/${undo.id}/undo`), { success: 'Month-end run undone' });
             refresh(queryClient);
           } catch {
             // The error dialog already explained the failure.

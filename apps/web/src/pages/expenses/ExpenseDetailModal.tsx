@@ -7,6 +7,7 @@ import {
   EXPENSE_KIND_LABELS,
   EXPENSE_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
+  type ExpenseCategoryDto,
   type ExpenseDto,
   type ExpenseStatus,
 } from '@tsm/shared';
@@ -75,6 +76,13 @@ export function ExpenseDetailModal({ expenseId, onOpenChange, onEdit }: Props) {
     queryFn: ({ signal }) => api.get<ExpenseDto>(`/expenses/${expenseId}`, undefined, signal),
     enabled: Boolean(expenseId),
   });
+  const kindOfRecord = query.data?.kind;
+  const categories = useQuery({
+    queryKey: [...qk.expenses, 'categories', kindOfRecord],
+    queryFn: ({ signal }) => api.get<ExpenseCategoryDto[]>('/expenses/categories', { kind: kindOfRecord }, signal),
+    enabled: Boolean(kindOfRecord),
+    staleTime: 60_000,
+  });
   const e = query.data;
 
   const changeStatus = async (status: ExpenseStatus, reason?: string) => {
@@ -98,6 +106,11 @@ export function ExpenseDetailModal({ expenseId, onOpenChange, onEdit }: Props) {
           { label: 'Amount', value: <span className="font-semibold">{formatMoney(e.amount, e.currency)}</span> },
           { label: 'Date', value: formatDate(e.transactionDate) },
           { label: 'Category', value: e.category },
+          ...Object.entries(e.details).map(([key, value]) => ({
+            label: categories.data?.find((c) => c.id === e.categoryId)?.fields.find((f) => f.key === key)?.label ?? key.replace(/_/g, ' '),
+            value,
+          })),
+          ...(e.periodFrom && e.periodTo ? [{ label: 'Covers', value: `${formatDate(e.periodFrom)} to ${formatDate(e.periodTo)}` }] : []),
           { label: COUNTERPARTY_LABEL[e.kind], value: e.counterparty },
           ...(e.kind !== 'general' ? [{ label: 'Tender reference', value: e.tenderReference }] : []),
           { label: 'Payment method', value: PAYMENT_METHOD_LABELS[e.paymentMethod] },

@@ -134,3 +134,45 @@ describe('depreciation', () => {
     expect(s(chargeFor(van, '2026-03', start, '100'))).toBe('99.00');
   });
 });
+
+describe('expense categories and prepaid expenses', async () => {
+  const { checkExpenseDetails, monthsCovered, fieldKeyFor } = await import('@tsm/shared');
+  const { monthsBetween, spread } = await import('../src/services/prepayments');
+  const { isPrepayment } = await import('../src/services/ledger-posting');
+  const d = (iso: string) => new Date(`${iso}T00:00:00Z`);
+
+  it('checks a category’s details and keeps only its own fields', () => {
+    const fields = [
+      { key: 'vehicle', label: 'Vehicle', type: 'text' as const, required: true },
+      { key: 'litres', label: 'Litres', type: 'number' as const, required: false },
+      { key: 'month', label: 'Bill month', type: 'month' as const, required: false },
+    ];
+    expect(checkExpenseDetails(fields, { litres: 'ten' }).errors).toEqual({ vehicle: 'Enter the vehicle.', litres: 'Enter a number.' });
+    const ok = checkExpenseDetails(fields, { vehicle: ' GT 123-24 ', litres: '40.5', month: '2026-13', other: 'x' });
+    expect(ok.errors).toEqual({ month: 'Enter a month.' });
+    expect(checkExpenseDetails(fields, { vehicle: 'GT 123-24', litres: '', other: 'x' })).toEqual({ clean: { vehicle: 'GT 123-24' }, errors: {} });
+    expect(fieldKeyFor('Bill month')).toBe('bill_month');
+    expect(fieldKeyFor('2nd meter')).toBe('f_2nd_meter');
+  });
+
+  it('counts and lists the months a period covers', () => {
+    expect(monthsCovered('2026-01-15', '2026-03-01')).toBe(3);
+    expect(monthsCovered('2026-11-01', '2027-10-31')).toBe(12);
+    expect(monthsBetween('2026-11', '2027-02')).toEqual(['2026-11', '2026-12', '2027-01', '2027-02']);
+  });
+
+  it('spreads equally, the last month taking the pesewas left over', () => {
+    const parts = spread('1000', monthsBetween('2026-01', '2026-03'));
+    expect(parts.map((p) => p.amount)).toEqual(['333.33', '333.33', '333.34']);
+    expect(spread('12000', monthsBetween('2026-01', '2026-12')).every((p) => p.amount === '1000.00')).toBe(true);
+  });
+
+  it('treats only a payment for later months as prepaid', () => {
+    // A year's rent paid in January.
+    expect(isPrepayment({ transactionDate: d('2026-01-05'), periodFrom: d('2026-01-01'), periodTo: d('2026-12-31') }, true)).toBe(true);
+    // One month, or a period already over, is charged straight away.
+    expect(isPrepayment({ transactionDate: d('2026-01-05'), periodFrom: d('2026-01-01'), periodTo: d('2026-01-31') }, true)).toBe(false);
+    expect(isPrepayment({ transactionDate: d('2026-06-05'), periodFrom: d('2026-01-01'), periodTo: d('2026-05-31') }, true)).toBe(false);
+    expect(isPrepayment({ transactionDate: d('2026-01-05'), periodFrom: d('2026-01-01'), periodTo: d('2026-12-31') }, false)).toBe(false);
+  });
+});

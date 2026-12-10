@@ -99,6 +99,7 @@ export const LEDGER_SYSTEM_KEYS = [
   'cash_differences',
   'disposal_gain',
   'disposal_loss',
+  'prepaid_expenses',
 ] as const;
 export type LedgerSystemKey = (typeof LEDGER_SYSTEM_KEYS)[number];
 
@@ -643,6 +644,8 @@ export interface LedgerDashboardDto {
     unregisteredAssets: number;
     /** The month depreciation is due for next, when a finished month hasn't been run. */
     depreciationDue: string | null;
+    /** Monthly expense categories (electricity, water…) with nothing recorded last month. */
+    missingMonthly: { month: string; categories: string[] } | null;
   };
 }
 

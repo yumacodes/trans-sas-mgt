@@ -35,6 +35,7 @@ import { ledgerSettings, postToLedger, reverseFromSource, type PostingLine } fro
 import { printAmount, renderLedgerPdf, type LedgerPrintable } from '../services/ledger-pdf';
 import { longDate } from '../services/ledger-statements';
 import { pdfCompany } from '../services/pdf-company';
+import { firstPrepaidMonth, prepaidSchedule, releasesDue } from '../services/prepayments';
 
 /**
  * The fixed asset register: what the company owns, monthly depreciation posted as one
@@ -442,9 +443,11 @@ async function nextRunMonth(db: Db) {
   // The first run is for the first month any asset depreciates in, so there are no empty runs to step through.
   const first = await db.fixedAsset.findFirst({ where: { status: 'active' }, orderBy: { purchaseDate: 'asc' }, select: { purchaseDate: true } });
   const startMonth = monthOf(settings.booksStartDate);
-  if (!first) return startMonth;
-  const afterPurchase = monthFromIndex(monthIndex(monthOf(first.purchaseDate)) + 1);
-  return afterPurchase > startMonth ? afterPurchase : startMonth;
+  // Prepaid expenses are charged by the same run, from the first month one covers.
+  const candidates = [first ? monthFromIndex(monthIndex(monthOf(first.purchaseDate)) + 1) : null, await firstPrepaidMonth(db)].filter((m): m is string => Boolean(m));
+  if (!candidates.length) return startMonth;
+  const earliest = candidates.sort()[0]!;
+  return earliest > startMonth ? earliest : startMonth;
 }
 
 async function preview(db: Db, month: string): Promise<DepreciationPreviewDto> {
@@ -470,6 +473,20 @@ async function preview(db: Db, month: string): Promise<DepreciationPreviewDto> {
     byCategory.set(a.categoryId, c);
   }
   const total = lines.reduce((s, l) => s.plus(D(l.amount)), ZERO);
+  const prepayments = run
+    ? await db.prepaymentRelease.findMany({ where: { runId: run.id }, include: { expense: { include: { expenseCategory: { include: { account: true } } } } }, orderBy: { month: 'asc' } }).then((rows) => {
+        const by = new Map<string, DepreciationPreviewDto['prepayments'][number]>();
+        for (const r of rows) {
+          const a = r.expense.expenseCategory?.account;
+          const p = by.get(r.expenseId) ?? { expenseId: r.expenseId, number: r.expense.number, category: r.expense.category, accountLabel: a ? label(a) : '', months: [], amount: '0.00' };
+          p.months.push(monthOf(r.month));
+          p.amount = D(p.amount).plus(D(r.amount)).toFixed(2);
+          by.set(r.expenseId, p);
+        }
+        return [...by.values()];
+      })
+    : (await releasesDue(db, month)).map((r) => ({ expenseId: r.expenseId, number: r.number, category: r.category, accountLabel: r.accountLabel, months: r.months.map((m) => m.month), amount: r.amount }));
+  const prepaymentTotal = prepayments.reduce((s, p) => s.plus(D(p.amount)), ZERO);
   return {
     month,
     nextMonth: next,
@@ -477,6 +494,9 @@ async function preview(db: Db, month: string): Promise<DepreciationPreviewDto> {
     lines,
     byCategory: [...byCategory.values()].map((c) => ({ ...c, amount: decimalString(c.amount) })),
     total: decimalString(total),
+    prepayments,
+    prepaymentTotal: decimalString(prepaymentTotal),
+    prepaidSchedule: await prepaidSchedule(db),
   };
 }
 
@@ -486,7 +506,7 @@ booksAssetsRouter.get('/depreciation/preview', async (req, res) => {
 });
 
 booksAssetsRouter.get('/depreciation/runs', async (_req, res) => {
-  const runs = await prisma.depreciationRun.findMany({ orderBy: { month: 'desc' }, take: 120, include: { _count: { select: { charges: true } } } });
+  const runs = await prisma.depreciationRun.findMany({ orderBy: { month: 'desc' }, take: 120, include: { _count: { select: { charges: true } }, releases: { select: { amount: true } } } });
   const entries = await prisma.journalEntry.findMany({ where: { id: { in: runs.map((r) => r.entryId).filter((x): x is string => Boolean(x)) } }, select: { id: true, number: true } });
   const number = new Map(entries.map((e) => [e.id, e.number]));
   const dto: DepreciationRunDto[] = runs.map((r, i) => ({
@@ -496,6 +516,7 @@ booksAssetsRouter.get('/depreciation/runs', async (_req, res) => {
     entryId: r.entryId,
     entryNumber: r.entryId ? (number.get(r.entryId) ?? null) : null,
     assets: r._count.charges,
+    prepaid: decimalString(r.releases.reduce((s, x) => s.plus(D(x.amount)), ZERO)),
     createdAt: iso(r.createdAt),
     canUndo: i === 0,
   }));
@@ -519,6 +540,15 @@ booksAssetsRouter.post('/depreciation/run', idempotent, async (req, res) => {
     const run = await tx.depreciationRun.create({ data: { month: dateFromIso(`${month}-01`), total, createdById: ctx.profileId } });
     if (p.lines.length) {
       await tx.assetDepreciation.createMany({ data: p.lines.map((l) => ({ assetId: l.assetId, month: dateFromIso(`${month}-01`), amount: D(l.amount), runId: run.id })) });
+    }
+    const due = await releasesDue(tx, month);
+    if (due.length) {
+      await tx.prepaymentRelease.createMany({
+        data: due.flatMap((r) => r.months.map((m) => ({ expenseId: r.expenseId, month: dateFromIso(`${m.month}-01`), amount: D(m.amount), runId: run.id }))),
+      });
+    }
+    const lines: PostingLine[] = [];
+    if (p.lines.length) {
       // One debit and one credit per category and branch.
       const assets = await tx.fixedAsset.findMany({ where: { id: { in: p.lines.map((l) => l.assetId) } }, include: { category: true } });
       const byId = new Map(assets.map((a) => [a.id, a]));
@@ -530,11 +560,17 @@ booksAssetsRouter.post('/depreciation/run', idempotent, async (req, res) => {
         g.amount = g.amount.plus(D(l.amount));
         groups.set(key, g);
       }
-      const lines: PostingLine[] = [];
       for (const g of groups.values()) {
         lines.push({ account: { id: g.expense }, debit: g.amount, description: g.name, branchId: g.branchId });
         lines.push({ account: 'accumulated_depreciation', credit: g.amount, description: g.name, branchId: g.branchId });
       }
+    }
+    for (const r of due) {
+      const description = `${r.category} (${r.number}) ${r.months.map((m) => m.month).join(', ')}`;
+      lines.push({ account: { id: r.accountId }, debit: r.amount, description, branchId: r.branchId });
+      lines.push({ account: 'prepaid_expenses', credit: r.amount, description, branchId: r.branchId });
+    }
+    if (lines.length) {
       const entry = await postToLedger(tx, {
         source: 'depreciation',
         sourceType: 'depreciation_run',
@@ -542,13 +578,13 @@ booksAssetsRouter.post('/depreciation/run', idempotent, async (req, res) => {
         date: end,
         currency: LEDGER_BASE_CURRENCY,
         actorId: ctx.profileId,
-        memo: `Depreciation for ${longDate(`${month}-01`).replace(/^1 /, '')}`,
+        memo: `${p.lines.length ? 'Depreciation' : 'Prepaid expenses'}${p.lines.length && due.length ? ' and prepaid expenses' : ''} for ${longDate(`${month}-01`).replace(/^1 /, '')}`,
         reference: month,
         lines,
       });
       if (entry) await tx.depreciationRun.update({ where: { id: run.id }, data: { entryId: entry.id } });
     }
-    await recordAudit(tx, actorFrom(req), { action: 'depreciation.run', entityType: 'depreciation_run', entityId: run.id, summary: `Depreciation for ${month}: ${total.toFixed(2)} on ${p.lines.length} assets` });
+    await recordAudit(tx, actorFrom(req), { action: 'depreciation.run', entityType: 'depreciation_run', entityId: run.id, summary: `Month-end run for ${month}: depreciation ${total.toFixed(2)} on ${p.lines.length} assets, prepaid expenses ${p.prepaymentTotal} on ${p.prepayments.length} records` });
     return { id: run.id, total: decimalString(total), assets: p.lines.length };
   });
   created(res, result);
@@ -567,6 +603,8 @@ booksAssetsRouter.post('/depreciation/runs/:id/undo', async (req, res) => {
     if (settings.lockedUntil && monthEndDate(monthOf(run.month)) <= settings.lockedUntil) throw invalidState('That month is locked.');
     const disposedSince = await tx.fixedAsset.count({ where: { status: 'disposed', depreciation: { some: { runId: id } } } });
     if (disposedSince) throw invalidState('An asset in this run has since been disposed of, so the run can’t be undone.');
+    const voidedSince = await tx.prepaymentRelease.count({ where: { runId: id, expense: { status: { not: 'approved' } } } });
+    if (voidedSince) throw invalidState('A prepaid expense charged in this run has since been voided, so the run can’t be undone.');
     await reverseFromSource(tx, { source: 'depreciation', sourceType: 'depreciation_run', sourceId: id, date: monthEndDate(monthOf(run.month)), reason: 'depreciation run undone', actorId: ctx.profileId });
     await tx.depreciationRun.delete({ where: { id } });
     await recordAudit(tx, actorFrom(req), { action: 'depreciation.undone', entityType: 'depreciation_run', entityId: id, summary: `Depreciation for ${monthOf(run.month)} undone` });
