@@ -7,6 +7,7 @@ import { api, onAuthFailure, type ApiError } from '@/lib/api';
 import { qk } from '@/lib/queryKeys';
 import { supabase } from '@/lib/supabase';
 import { IdleGuard } from './IdleGuard';
+import { tabAllows } from './tabs';
 import { clearActivity, IDLE_NOTICE, idleRemaining } from './idle';
 
 export type AuthStatus = 'loading' | 'signedOut' | 'signedIn' | 'error';
@@ -19,6 +20,8 @@ export interface AuthContextValue {
   retryMe: () => void;
   can: (permission: Permission) => boolean;
   canAny: (...permissions: Permission[]) => boolean;
+  /** False when the page belongs to a menu tab the user's roles hide. */
+  canSeePath: (path: string) => boolean;
   signOut: (notice?: string) => Promise<void>;
   /** Message shown on the sign-in page after an involuntary sign-out. */
   notice: string | null;
@@ -159,6 +162,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       retryMe: () => void meQuery.refetch(),
       can: (p) => hasPermission(permissions, p),
       canAny: (...ps) => ps.some((p) => hasPermission(permissions, p)),
+      canSeePath: (path) => tabAllows(me?.tabs, path),
       signOut,
       notice,
       clearNotice: () => setNotice(null),

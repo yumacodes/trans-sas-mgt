@@ -35,9 +35,9 @@ interface SidebarProps {
 }
 
 export function Sidebar({ mobileOpen, onMobileClose, rail, onExpandRail }: SidebarProps) {
-  const { canAny, me } = useAuth();
+  const { canAny, canSeePath, me } = useAuth();
   const location = useLocation();
-  const items = useMemo(() => filterNav(NAV, canAny), [canAny]);
+  const items = useMemo(() => filterNav(NAV, canAny, canSeePath), [canAny, canSeePath]);
   const [expanded, setExpanded] = useState<Set<string>>(loadExpanded);
 
   // Make sure the section containing the current page is open.

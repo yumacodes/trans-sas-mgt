@@ -5,6 +5,8 @@ import { AppShell } from '@/layout/AppShell';
 import type { RouteHandle } from '@/layout/Topbar';
 import { useAuth } from '@/auth/AuthProvider';
 import { NotFoundPage } from '@/pages/NotFoundPage';
+import { ForbiddenPage } from '@/pages/ForbiddenPage';
+import { MENU_TABS } from '@tsm/shared';
 
 const LoginPage = lazy(() => import('@/pages/auth/LoginPage'));
 const ForgotPasswordPage = lazy(() => import('@/pages/auth/ForgotPasswordPage'));
@@ -65,12 +67,26 @@ const h = (title: string, section?: string): RouteHandle => ({ title, section })
 
 /** Users without dashboard access land on the first module they can open. */
 function HomeRoute() {
-  const { can } = useAuth();
-  if (can('dashboard.view')) return <DashboardPage />;
-  if (can('clients.read')) return <Navigate to="/clients" replace />;
-  if (can('stock_items.read')) return <Navigate to="/stock-items" replace />;
-  if (can('social.read')) return <Navigate to="/social" replace />;
+  const { can, me, canSeePath } = useAuth();
+  if (can('dashboard.view') && canSeePath('/')) return <DashboardPage />;
+  // Otherwise the first tab the user sees.
+  const first = me?.tabs?.map((id) => MENU_TABS.find((t) => t.id === id)?.paths[0]).find((p) => p && p !== '/');
+  if (first) return <Navigate to={first} replace />;
+  if (!me?.tabs) {
+    if (can('clients.read')) return <Navigate to="/clients" replace />;
+    if (can('stock_items.read')) return <Navigate to="/stock-items" replace />;
+    if (can('social.read')) return <Navigate to="/social" replace />;
+  }
   return <Navigate to="/account" replace />;
+}
+
+/** Books opens on the first Books page the user's role shows. */
+function BooksIndex() {
+  const { canSeePath } = useAuth();
+  const first = MENU_TABS.filter((t) => t.id.startsWith('books-'))
+    .map((t) => t.paths[0])
+    .find((p) => canSeePath(p));
+  return first ? <Navigate to={first} replace /> : <ForbiddenPage />;
 }
 
 export const routes: RouteObject[] = [
@@ -190,7 +206,7 @@ export const routes: RouteObject[] = [
         path: 'accounting',
         element: <RequirePermission anyOf={['ledger.use']} />,
         children: [
-          { index: true, element: <Navigate to="home" replace /> },
+          { index: true, element: <BooksIndex /> },
           { path: 'home', element: <BooksHomePage />, handle: h('Books', 'Accounting') },
           { path: 'income-statement', element: <IncomeStatementPage />, handle: h('Income Statement', 'Accounting') },
           { path: 'financial-position', element: <FinancialPositionPage />, handle: h('Financial Position', 'Accounting') },

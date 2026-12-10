@@ -1,4 +1,5 @@
 export * from './permissions';
+export * from './menu-tabs';
 export * from './money';
 export * from './api';
 export * from './schemas/common';

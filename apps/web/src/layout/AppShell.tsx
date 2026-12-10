@@ -5,6 +5,7 @@ import { PageLoader } from '@/components/app/FullScreenLoader';
 import { useQueryClient } from '@tanstack/react-query';
 import { useAuth } from '@/auth/AuthProvider';
 import { warmAllRoutes } from '@/lib/prefetch';
+import { ForbiddenPage } from '@/pages/ForbiddenPage';
 import { filterNav, NAV } from './nav';
 import { Sidebar } from './Sidebar';
 import { cn, safeStorage } from '@/lib/utils';
@@ -25,11 +26,11 @@ export function AppShell() {
   }, [rail]);
   const location = useLocation();
   const queryClient = useQueryClient();
-  const { can, canAny } = useAuth();
+  const { can, canAny, canSeePath } = useAuth();
   // Once signed in, quietly download every page the user can open, plus its first table
   // page, so clicking a sidebar tab shows it immediately.
   useEffect(() => {
-    const paths = filterNav(NAV, canAny).flatMap((i) => [i, ...(i.children ?? [])]).map((i) => i.to).filter((t): t is string => Boolean(t));
+    const paths = filterNav(NAV, canAny, canSeePath).flatMap((i) => [i, ...(i.children ?? [])]).map((i) => i.to).filter((t): t is string => Boolean(t));
     warmAllRoutes(paths, queryClient, can);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -49,7 +50,7 @@ export function AppShell() {
         <main id="main" className="w-full min-w-0 max-w-full flex-1 animate-rise px-4 py-6 sm:px-6 xl:px-10">
           <ErrorBoundary resetKey={location.pathname}>
             <Suspense fallback={<PageLoader />}>
-              <Outlet />
+              {location.pathname === '/' || canSeePath(location.pathname) ? <Outlet /> : <ForbiddenPage />}
             </Suspense>
           </ErrorBoundary>
         </main>

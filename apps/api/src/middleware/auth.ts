@@ -1,6 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import { createRemoteJWKSet, errors as joseErrors, jwtVerify, type JWTPayload } from 'jose';
-import { isPermission, type Permission } from '@tsm/shared';
+import { isPermission, visibleMenuTabs, type Permission } from '@tsm/shared';
 import { env } from '../config/env';
 import { AppError, forbidden } from '../lib/errors';
 import { logger } from '../lib/logger';
@@ -12,6 +12,8 @@ export interface AuthContext {
   email: string;
   fullName: string;
   permissions: ReadonlySet<Permission>;
+  /** Menu tabs the user sees. */
+  tabs: readonly string[];
   /** True when the user may see records of every branch. */
   allBranches: boolean;
   branchIds: readonly string[];
@@ -74,9 +76,13 @@ export async function loadAuthContext(authUserId: string): Promise<AuthContext> 
       if (isPermission(permissionKey)) permissions.add(permissionKey);
     }
   }
+  const tabs = visibleMenuTabs(
+    profile.roles.map(({ role }) => ({ permissions: role.permissions.map((p) => p.permissionKey), hiddenTabs: role.hiddenTabs ?? [] })),
+  );
   return {
     profileId: profile.id,
     authUserId,
+    tabs,
     email: profile.email,
     fullName: profile.fullName,
     permissions,

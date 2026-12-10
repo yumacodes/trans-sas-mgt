@@ -49,7 +49,7 @@ export function CommandPalette() {
   const [text, setText] = useState('');
   const [active, setActive] = useState(0);
   const navigate = useNavigate();
-  const { canAny } = useAuth();
+  const { canAny, canSeePath } = useAuth();
   const listRef = useRef<HTMLUListElement>(null);
   const q = useDebounced(text.trim(), 200);
 
@@ -81,7 +81,7 @@ export function CommandPalette() {
     }
   }, [open]);
 
-  const pages = useMemo(() => flatten(filterNav(NAV, canAny)), [canAny]);
+  const pages = useMemo(() => flatten(filterNav(NAV, canAny, canSeePath)), [canAny, canSeePath]);
   const pageMatches = useMemo(() => {
     const needle = text.trim().toLowerCase();
     if (!needle) return pages.slice(0, 8);

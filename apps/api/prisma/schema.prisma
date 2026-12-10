@@ -93,6 +93,8 @@ model Role {
   name        String   @unique
   description String?
   isSystem    Boolean  @default(false)
+  /// Menu tabs this role doesn't show (MENU_TABS ids in @tsm/shared).
+  hiddenTabs  String[] @default([])
   createdAt   DateTime @default(now()) @db.Timestamptz(6)
   updatedAt   DateTime @updatedAt @db.Timestamptz(6)
 

@@ -1219,9 +1219,22 @@ export const MANUAL: ManualSection[] = [
     summary: 'What each role can see and do. A change applies to everyone holding the role.',
     guides: [
       {
+        title: 'Choose which tabs a role sees',
+        steps: [
+          'Open the role and press "Edit tabs & permissions".',
+          'Under "Menu tabs", tick the tabs people with this role should see, and untick the rest. Ticking a tab also gives the role the permission to open it.',
+          'Save. The menu changes for everyone with the role the next time a page loads.',
+        ],
+        tip: 'Hiding a tab blocks its pages but keeps the permissions, so lookups on other pages still work. To stop a role doing something, untick the permission under "Detailed permissions". Someone with two roles sees a tab if either role shows it.',
+      },
+      {
         title: 'Change what a role can do',
-        steps: ['Open the role and press "Edit permissions".', 'Tick or untick permissions, grouped by area.', 'Save. It takes effect immediately for everyone with the role.'],
-        tip: 'The Administrator role always has every permission.',
+        steps: [
+          'Open the role and press "Edit tabs & permissions".',
+          'Open "Detailed permissions" and tick or untick them, grouped by area.',
+          'Save. It takes effect immediately for everyone with the role.',
+        ],
+        tip: 'The Administrator role always has every permission, but its tabs can still be chosen. Books pages can only be shown on the Account Officer role.',
       },
     ],
   },

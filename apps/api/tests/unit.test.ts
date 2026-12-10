@@ -22,6 +22,7 @@ const ctx = (over: Partial<AuthContext> = {}): AuthContext => ({
   email: 'x@example.com',
   fullName: 'X',
   permissions: new Set(),
+  tabs: [],
   allBranches: false,
   branchIds: ['b1'],
   ...over,

@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import type { MeDto, Permission } from '@tsm/shared';
 import type { AuthContextValue, AuthStatus } from '@/auth/AuthProvider';
+import { tabAllows } from '@/auth/tabs';
 
 /** Builds a fake auth context for components that call useAuth(). */
 export function fakeAuth(
@@ -36,6 +37,7 @@ export function fakeAuth(
     retryMe: vi.fn(),
     can: (p) => permissions.has(p),
     canAny: (...ps) => ps.some((p) => permissions.has(p)),
+    canSeePath: (path) => tabAllows(me?.tabs, path),
     signOut: vi.fn(async () => {}),
     notice: null,
     clearNotice: vi.fn(),

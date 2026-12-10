@@ -2,6 +2,7 @@ import { Router } from 'express';
 import {
   ACCOUNT_OFFICER_ONLY_PERMISSIONS,
   ADMIN_ROLE_PERMISSIONS,
+  isMenuTabId,
   isPermission,
   roleInputSchema,
   SYSTEM_ROLES,
@@ -32,6 +33,7 @@ function toDto(role: {
   name: string;
   description: string | null;
   isSystem: boolean;
+  hiddenTabs: string[];
   permissions: { permissionKey: string }[];
   _count: { users: number };
 }): RoleDto {
@@ -42,6 +44,7 @@ function toDto(role: {
     description: role.description,
     isSystem: role.isSystem,
     permissions: role.permissions.map((p) => p.permissionKey).filter(isPermission).sort(),
+    hiddenTabs: role.hiddenTabs.filter(isMenuTabId),
     userCount: role._count.users,
   };
 }
@@ -82,6 +85,7 @@ rolesRouter.post('/', requirePermission('roles.manage'), async (req, res) => {
             key: `custom_${slugify(input.name)}`,
             name: input.name,
             description: input.description ?? null,
+            hiddenTabs: input.hiddenTabs,
             permissions: { create: input.permissions.map((permissionKey) => ({ permissionKey })) },
           },
           include: roleInclude,
@@ -132,7 +136,7 @@ rolesRouter.put('/:id', requirePermission('roles.manage'), async (req, res) => {
         }
         await tx.role.update({
           where: { id },
-          data: { name: input.name, description: input.description ?? null },
+          data: { name: input.name, description: input.description ?? null, hiddenTabs: input.hiddenTabs },
         });
         await assertAdminRemains(tx);
         await recordAudit(tx, actorFrom(req), {
@@ -144,6 +148,9 @@ rolesRouter.put('/:id', requirePermission('roles.manage'), async (req, res) => {
             ...(before.name !== input.name ? { name: { from: before.name, to: input.name } } : {}),
             added,
             removed,
+            ...(before.hiddenTabs.join() !== input.hiddenTabs.join()
+              ? { hiddenTabs: { from: before.hiddenTabs, to: input.hiddenTabs } }
+              : {}),
           },
         });
         return tx.role.findUniqueOrThrow({ where: { id }, include: roleInclude });

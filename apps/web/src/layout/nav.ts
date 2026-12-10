@@ -199,12 +199,18 @@ export const NAV: NavItem[] = [...ITEMS].sort(
 );
 
 /** Removes items the user may not see; drops groups left without visible children. */
-export function filterNav(items: NavItem[], canAny: (...p: Permission[]) => boolean): NavItem[] {
+export function filterNav(
+  items: NavItem[],
+  canAny: (...p: Permission[]) => boolean,
+  canSeePath: (path: string) => boolean = () => true,
+): NavItem[] {
   const out: NavItem[] = [];
   for (const item of items) {
     if (item.anyOf && !canAny(...item.anyOf)) continue;
+    // Menu tabs the user's roles hide (Roles & Permissions › Menu tabs).
+    if (item.to && !canSeePath(item.to)) continue;
     if (item.children) {
-      const children = filterNav(item.children, canAny);
+      const children = filterNav(item.children, canAny, canSeePath);
       if (children.length === 0) continue;
       out.push({ ...item, children });
     } else {

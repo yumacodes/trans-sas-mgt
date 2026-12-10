@@ -76,6 +76,8 @@ export interface UserDto {
 export interface MeDto {
   user: Pick<UserDto, 'id' | 'email' | 'username' | 'fullName' | 'phone' | 'roles' | 'branches'>;
   permissions: Permission[];
+  /** Menu tabs the user sees (see visibleMenuTabs). Absent: every tab the permissions open. */
+  tabs?: string[];
   allBranches: boolean;
   /** True while the user still has the default password and must choose their own. */
   mustChangePassword: boolean;

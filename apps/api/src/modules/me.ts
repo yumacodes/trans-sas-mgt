@@ -42,6 +42,7 @@ async function buildMe(ctx: AuthContext): Promise<MeDto> {
       branches: profile.branches.map((b) => b.branch),
     },
     permissions: [...ctx.permissions].sort(),
+    tabs: [...ctx.tabs],
     allBranches: ctx.allBranches,
     mustChangePassword: Boolean(ctx.mustChangePassword),
     passwordManagedBy: usesMarinaSignIn(profile.email) ? 'marina' : 'app',
