@@ -12,3 +12,8 @@ allowBuilds:
 
 minimumReleaseAgeExclude:
   - nodemailer@10.6.3
+
+# Security fixes in the Prisma CLI's own dependencies (GHSA-7589-6fvf-x4pw, GHSA-ggr8-5vv4-36mx).
+overrides:
+  effect: ^3.22.6
+  deepmerge-ts: ^8.0.2
