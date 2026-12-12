@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { toDecimal } from '../money';
 import { booleanQuery, isoDate, listQuerySchema, optionalMoneyString, optionalText, requiredText, uuid } from './common';
 import { PAYMENT_METHODS, type PaymentMethod } from './expense';
+import type { AgeingBucket } from './books';
 
 /**
  * The general ledger: double-entry books kept by the Account Officer.
@@ -635,7 +636,17 @@ export interface LedgerDashboardDto {
   inputTax: string;
   taxPayable: string;
   months: { month: string; revenue: string; expenses: string; profit: string }[];
+  /** Total cash and bank at each month end of the chart (the current month: today). */
+  cashTrend: { month: string; balance: string }[];
+  /** The six largest expense accounts this financial year. */
   topExpenses: { accountId: string; name: string; amount: string }[];
+  /** Every other expense account this financial year, together. */
+  otherExpenses: string;
+  /** What clients owe and what is owed to suppliers today, by days past due. */
+  ageing: {
+    receivables: { buckets: Record<AgeingBucket, string>; other: string; total: string };
+    payables: { buckets: Record<AgeingBucket, string>; other: string; total: string };
+  };
   attention: {
     held: number;
     unallocated: number;

@@ -18,7 +18,7 @@ const navLabels = (perms: readonly Permission[]) => {
 describe('the books', () => {
   it('appear for the Account Officer', () => {
     expect(navLabels(DEFAULT_ROLE_PERMISSIONS.accountant.permissions)).toEqual(
-      expect.arrayContaining(['Accounting', 'Payment', 'Journals', 'Trial Balance', 'General Ledger']),
+      expect.arrayContaining(['Overview', 'Payment', 'Bookkeeping', 'Journals', 'Statements', 'Trial Balance', 'General Ledger']),
     );
   });
 
@@ -26,7 +26,7 @@ describe('the books', () => {
     for (const perms of [DEFAULT_ROLE_PERMISSIONS.admin.permissions, ALL_PERMISSIONS]) {
       const labels = navLabels(perms);
       expect(labels).toContain('Payment');
-      for (const page of ['Home', 'Journals', 'Trial Balance', 'Bank Reconciliation']) expect(labels).not.toContain(page);
+      for (const page of ['Overview', 'Bookkeeping', 'Journals', 'Trial Balance', 'Bank Reconciliation']) expect(labels).not.toContain(page);
     }
   });
 });

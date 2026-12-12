@@ -737,7 +737,7 @@ export const MANUAL: ManualSection[] = [
         steps: [
           'Open Accounting › Settings › Expense categories. The list starts with the lines of the finance workbook.',
           'Press "Add category" or the pencil to choose the name, the record types it is for, and the account it posts to.',
-          'Add the extra fields staff must fill in, and tick "Expected every month" for bills such as electricity: Accounting home then says when a month has none.',
+          'Add the extra fields staff must fill in, and tick "Expected every month" for bills such as electricity: Accounting › Overview then says when a month has none.',
           'Tick "Paid in advance" for rent, insurance and the like so they are spread over the period paid for.',
           'Untick "In use" to hide a category; one no record uses can be deleted.',
         ],
@@ -794,7 +794,7 @@ export const MANUAL: ManualSection[] = [
         steps: [
           'On the approved run, "Amounts owed" lists net salaries, PAYE (due the 15th of next month), SSNIT Tier 1 and Tier 2 (due the 14th), with what is still to pay.',
           'Press "Record payment", choose the bank or cash account and enter the reference. Net salaries can be paid in one go or one payment per bank.',
-          'When everything is paid the run shows as Paid. Accounting home warns about anything due within a week or overdue.',
+          'When everything is paid the run shows as Paid. Accounting › Overview warns about anything due within a week or overdue.',
         ],
       },
       {
@@ -826,7 +826,7 @@ export const MANUAL: ManualSection[] = [
     goodToKnow: [
       'SSNIT is 5.5% from the employee and 13% from the company on basic salary, between the monthly minimum and maximum. Tier 2 is 5% of it, paid to the trustee; the rest goes to SSNIT as Tier 1.',
       'A bonus up to 15% of annual basic salary is taxed at 5% on its own; anything above is added to that month’s income.',
-      'Salaries no longer need the "Monthly salaries" journal template. Accounting home warns if a month has both.',
+      'Salaries no longer need the "Monthly salaries" journal template. Accounting › Overview warns if a month has both.',
     ],
   },
   {
@@ -903,7 +903,7 @@ export const MANUAL: ManualSection[] = [
       },
     ],
     goodToKnow: [
-      'Accounting › Home shows this year’s results, the bank and cash balances, what is owed, and anything that needs attention.',
+      'Accounting › Overview shows this year’s results with charts of revenue, costs and profit by month, cash at each month end, what is owed by days past due, and where the expenses went. Hover over a chart for the figures, or open "Show the figures" beneath it.',
       'The statements use posted entries only. Drafts and held entries are left out.',
       'The Financial Position and Cash Flows are for the whole company; only the Income Statement can be filtered by branch.',
       'The financial year runs January to December unless changed in Settings.',

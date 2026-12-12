@@ -1,25 +1,15 @@
 import type { ReactNode } from 'react';
-import { Link } from 'react-router';
-import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis, type TooltipProps } from 'recharts';
+import { Link, useNavigate } from 'react-router';
 import { AlertTriangle, CheckCircle2, ChevronRight, Lock } from 'lucide-react';
 import { PageHeader } from '@/components/app/PageHeader';
 import { ErrorState } from '@/components/app/States';
 import { Card } from '@/components/ui/card';
 import { errorMessage } from '@/lib/api';
-import { formatDate, formatMoney } from '@/lib/format';
+import { formatDate } from '@/lib/format';
 import { cn } from '@/lib/utils';
 import { Loading } from './LedgerReportPages';
 import { ghs, useLedgerDashboard } from './ledgerData';
-
-/**
- * Two series, two hues from the validated categorical order (blue, orange). Text stays in
- * the ink tokens; the legend and tooltip carry the names, and a table carries the figures.
- */
-const SERIES = { revenue: '#257de0', expenses: '#f47230' } as const;
-
-const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const monthLabel = (ym: string) => `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(2, 4)}`;
-const compact = (n: number) => new Intl.NumberFormat('en-GB', { notation: 'compact', maximumFractionDigits: 1 }).format(n);
+import { AgeingChart, CashTrendChart, ExpenseMixChart, ResultsChart, monthLabel } from './AccountingCharts';
 
 function Figure({ label, value, to, hint, tone }: { label: string; value: string; to?: string; hint?: string; tone?: 'danger' | 'success' }) {
   const body = (
@@ -50,35 +40,6 @@ function Section({ title, children, action }: { title: string; children: ReactNo
   );
 }
 
-function ChartTooltip({ active, payload, label }: TooltipProps<number, string>) {
-  if (!active || !payload?.length) return null;
-  const revenue = Number(payload.find((p) => p.dataKey === 'revenue')?.value ?? 0);
-  const expenses = Number(payload.find((p) => p.dataKey === 'expenses')?.value ?? 0);
-  return (
-    <div className="rounded-md border border-border bg-surface px-3 py-2 text-xs shadow-md">
-      <div className="mb-1 font-medium text-ink">{label}</div>
-      {(
-        [
-          ['revenue', 'Revenue', revenue],
-          ['expenses', 'Costs and expenses', expenses],
-        ] as const
-      ).map(([key, name, v]) => (
-        <div key={key} className="flex items-center justify-between gap-4 text-ink-muted">
-          <span className="inline-flex items-center gap-1.5">
-            <span className="size-2 rounded-sm" style={{ background: SERIES[key] }} aria-hidden />
-            {name}
-          </span>
-          <span className="tabular text-ink">{ghs(v)}</span>
-        </div>
-      ))}
-      <div className="mt-1 flex justify-between gap-4 border-t border-border/60 pt-1 text-ink-muted">
-        <span>Profit</span>
-        <span className="tabular text-ink">{ghs(revenue - expenses, { brackets: true })}</span>
-      </div>
-    </div>
-  );
-}
-
 function Attention({ ok, children, to }: { ok: boolean; children: ReactNode; to: string }) {
   return (
     <li>
@@ -93,6 +54,7 @@ function Attention({ ok, children, to }: { ok: boolean; children: ReactNode; to:
 
 export default function BooksHomePage() {
   const query = useLedgerDashboard();
+  const navigate = useNavigate();
   const d = query.data;
 
   if (query.isError) {
@@ -117,8 +79,6 @@ export default function BooksHomePage() {
   const y = d.yearToDate;
   const year = `${formatDate(d.financialYear.dateFrom)} to ${formatDate(d.financialYear.dateTo)}`;
   const totalCash = d.cash.reduce((s, c) => s + Number(c.balance), 0);
-  const chart = d.months.map((m) => ({ month: monthLabel(m.month), revenue: Number(m.revenue), expenses: Number(m.expenses) }));
-  const hasChart = chart.some((m) => m.revenue || m.expenses);
   const a = d.attention;
   const isLink = `/accounting/income-statement?period=custom&from=${d.financialYear.dateFrom}&to=${d.financialYear.dateTo}`;
 
@@ -141,57 +101,8 @@ export default function BooksHomePage() {
 
       <div className="mb-4 grid gap-4 xl:grid-cols-3">
         <div className="xl:col-span-2">
-          <Section title="Revenue and costs, last 12 months">
-            {hasChart ? (
-              <>
-                <div className="mb-2 flex gap-4 text-xs text-ink-muted" aria-hidden>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="size-2.5 rounded-sm" style={{ background: SERIES.revenue }} /> Revenue
-                  </span>
-                  <span className="inline-flex items-center gap-1.5">
-                    <span className="size-2.5 rounded-sm" style={{ background: SERIES.expenses }} /> Costs and expenses
-                  </span>
-                </div>
-                <div className="h-64" role="img" aria-label="Bar chart of monthly revenue and costs for the last 12 months; the table below lists the figures">
-                  <ResponsiveContainer width="100%" height="100%">
-                    <BarChart data={chart} barGap={2} barCategoryGap="22%" margin={{ top: 4, right: 4, left: 0, bottom: 0 }}>
-                      <CartesianGrid vertical={false} stroke="var(--color-chart-grid)" />
-                      <XAxis dataKey="month" tickLine={false} axisLine={false} tick={{ fill: 'var(--color-ink-subtle)', fontSize: 11 }} interval="preserveStartEnd" />
-                      <YAxis tickLine={false} axisLine={false} width={48} tick={{ fill: 'var(--color-ink-subtle)', fontSize: 11 }} tickFormatter={(v: number) => compact(v)} />
-                      <Tooltip content={<ChartTooltip />} cursor={{ fill: 'var(--color-chart-grid)', opacity: 0.6 }} />
-                      <Bar dataKey="revenue" name="Revenue" fill={SERIES.revenue} radius={[4, 4, 0, 0]} maxBarSize={18} />
-                      <Bar dataKey="expenses" name="Costs and expenses" fill={SERIES.expenses} radius={[4, 4, 0, 0]} maxBarSize={18} />
-                    </BarChart>
-                  </ResponsiveContainer>
-                </div>
-                <details className="mt-3 text-sm">
-                  <summary className="cursor-pointer text-xs text-ink-muted">Show the figures</summary>
-                  <table className="mt-2 w-full text-xs">
-                    <caption className="sr-only">Monthly revenue, costs and profit</caption>
-                    <thead>
-                      <tr className="text-ink-subtle">
-                        <th scope="col" className="py-1 text-left font-medium">Month</th>
-                        <th scope="col" className="py-1 text-right font-medium">Revenue</th>
-                        <th scope="col" className="py-1 text-right font-medium">Costs and expenses</th>
-                        <th scope="col" className="py-1 text-right font-medium">Profit</th>
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {d.months.map((m) => (
-                        <tr key={m.month} className="border-t border-border/40">
-                          <th scope="row" className="py-1 text-left font-normal">{monthLabel(m.month)}</th>
-                          <td className="py-1 text-right tabular">{ghs(m.revenue)}</td>
-                          <td className="py-1 text-right tabular">{ghs(m.expenses)}</td>
-                          <td className="py-1 text-right tabular">{ghs(m.profit, { brackets: true })}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </details>
-              </>
-            ) : (
-              <p className="py-10 text-center text-sm text-ink-muted">Nothing is posted to revenue or costs in the last 12 months yet.</p>
-            )}
+          <Section title="Revenue, costs and profit, last 12 months">
+            <ResultsChart months={d.months} />
           </Section>
         </div>
 
@@ -271,7 +182,19 @@ export default function BooksHomePage() {
         </Section>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-3">
+      <div className="mb-4 grid gap-4 xl:grid-cols-3">
+        <div className="xl:col-span-2">
+          <Section
+            title="Cash and bank at each month end"
+            action={
+              <Link to="/accounting/cash-flows" className="text-xs text-accent hover:underline">
+                Cash flows
+              </Link>
+            }
+          >
+            <CashTrendChart trend={d.cashTrend} />
+          </Section>
+        </div>
         <Section
           title="Cash and bank today"
           action={
@@ -300,45 +223,45 @@ export default function BooksHomePage() {
             </li>
           </ul>
         </Section>
+      </div>
 
-        <Section
-          title="Owed today"
-          action={
-            <Link to="/accounting/financial-position" className="text-xs text-accent hover:underline">
-              Financial position
-            </Link>
-          }
-        >
-          <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-sm">
-            <dt className="text-ink-muted">Clients owe the company</dt>
-            <dd className="text-right tabular">{ghs(d.receivables, { brackets: true })}</dd>
-            <dt className="text-ink-muted">The company owes suppliers</dt>
-            <dd className="text-right tabular">{ghs(d.payables, { brackets: true })}</dd>
-            <dt className="text-ink-muted">Tax on purchases to reclaim</dt>
-            <dd className="text-right tabular">{ghs(d.inputTax, { brackets: true })}</dd>
-            <dt className="text-ink-muted">VAT and levies owed to GRA</dt>
-            <dd className="text-right tabular">{ghs(d.taxPayable, { brackets: true })}</dd>
-          </dl>
-        </Section>
+      <div className="grid gap-4 xl:grid-cols-3">
+        <div className="xl:col-span-2">
+          <Section
+            title="Owed today, by days past due"
+            action={
+              <span className="flex gap-3">
+                <Link to="/accounting/aged-receivables" className="text-xs text-accent hover:underline">
+                  Aged receivables
+                </Link>
+                <Link to="/accounting/aged-payables" className="text-xs text-accent hover:underline">
+                  Aged payables
+                </Link>
+              </span>
+            }
+          >
+            <AgeingChart ageing={d.ageing} />
+            <div className="mt-4 border-t border-border pt-3">
+            <dl className="grid grid-cols-[1fr_auto] gap-x-3 gap-y-1.5 text-sm">
+              <dt className="text-ink-muted">Clients owe the company</dt>
+              <dd className="text-right tabular">{ghs(d.receivables, { brackets: true })}</dd>
+              <dt className="text-ink-muted">The company owes suppliers</dt>
+              <dd className="text-right tabular">{ghs(d.payables, { brackets: true })}</dd>
+              <dt className="text-ink-muted">Tax on purchases to reclaim</dt>
+              <dd className="text-right tabular">{ghs(d.inputTax, { brackets: true })}</dd>
+              <dt className="text-ink-muted">VAT and levies owed to GRA</dt>
+              <dd className="text-right tabular">{ghs(d.taxPayable, { brackets: true })}</dd>
+            </dl>
+            </div>
+          </Section>
+        </div>
 
-        <Section title="Largest expenses this year">
-          {d.topExpenses.length === 0 ? (
-            <p className="text-sm text-ink-muted">No expenses posted this year yet.</p>
-          ) : (
-            <ul className="flex flex-col gap-1.5 text-sm">
-              {d.topExpenses.map((e) => (
-                <li key={e.accountId} className="flex justify-between gap-3">
-                  <Link
-                    to={`/accounting/general-ledger?account=${e.accountId}&from=${d.financialYear.dateFrom}&to=${d.financialYear.dateTo}`}
-                    className="text-ink hover:text-accent hover:underline"
-                  >
-                    {e.name}
-                  </Link>
-                  <span className="tabular">{formatMoney(e.amount, 'GHS')}</span>
-                </li>
-              ))}
-            </ul>
-          )}
+        <Section title="Where this year's expenses went">
+          <ExpenseMixChart
+            top={d.topExpenses}
+            other={d.otherExpenses}
+            onSelect={(id) => void navigate(`/accounting/general-ledger?account=${id}&from=${d.financialYear.dateFrom}&to=${d.financialYear.dateTo}`)}
+          />
         </Section>
       </div>
     </>

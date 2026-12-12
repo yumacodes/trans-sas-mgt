@@ -8,6 +8,12 @@ import {
   BookOpen,
   BookOpenCheck,
   Boxes,
+  Briefcase,
+  CreditCard,
+  Landmark,
+  PieChart,
+  Scale,
+  Settings2,
   Building2,
   ClipboardCheck,
   FileSignature,
@@ -104,31 +110,51 @@ const ITEMS: NavItem[] = [
     anyOf: ['messages.read', 'messages.send'],
   },
   { id: 'social', to: '/social', group: 'Communication', label: 'Social Media', icon: Share2, anyOf: ['social.read'] },
+  // The books pages are the Account Officer's only: canAny refuses 'ledger.use' to anyone
+  // who manages users. Payment sits here too, for everyone who can see payments.
+  { id: 'ledger-home', group: 'Accounting', label: 'Overview', icon: PieChart, to: '/accounting/home', anyOf: ['ledger.use'] },
+  { id: 'payment', group: 'Accounting', label: 'Payment', icon: CreditCard, to: '/payments', anyOf: ['payments.read'] },
   {
-    // The books pages are the Account Officer's only: canAny refuses 'ledger.use' to anyone
-    // who manages users. Payment sits here too, for everyone who can see payments.
-    id: 'accounting', group: 'Accounting', label: 'Accounting', icon: BookOpenCheck, anyOf: ['ledger.use', 'payments.read'],
+    id: 'ledger-records', group: 'Accounting', label: 'Bookkeeping', icon: BookOpenCheck, anyOf: ['ledger.use'],
     children: [
-      { id: 'ledger-home', label: 'Home', to: '/accounting/home', anyOf: ['ledger.use'] },
-      { id: 'payment', label: 'Payment', to: '/payments', anyOf: ['payments.read'] },
       { id: 'ledger-journals', label: 'Journals', to: '/accounting/journals', anyOf: ['ledger.use'] },
       { id: 'ledger-bills', label: 'Supplier Bills', to: '/accounting/bills', anyOf: ['ledger.use'] },
       { id: 'ledger-spay', label: 'Supplier Payments', to: '/accounting/supplier-payments', anyOf: ['ledger.use'] },
       { id: 'ledger-bank', label: 'Bank Reconciliation', to: '/accounting/bank', anyOf: ['ledger.use'] },
+      { id: 'ledger-templates', label: 'Templates', to: '/accounting/templates', anyOf: ['ledger.use'] },
+    ],
+  },
+  {
+    id: 'ledger-statements', group: 'Accounting', label: 'Statements', icon: Landmark, anyOf: ['ledger.use'],
+    children: [
       { id: 'ledger-is', label: 'Income Statement', to: '/accounting/income-statement', anyOf: ['ledger.use'] },
       { id: 'ledger-fp', label: 'Financial Position', to: '/accounting/financial-position', anyOf: ['ledger.use'] },
       { id: 'ledger-cf', label: 'Cash Flows', to: '/accounting/cash-flows', anyOf: ['ledger.use'] },
       { id: 'ledger-gl', label: 'General Ledger', to: '/accounting/general-ledger', anyOf: ['ledger.use'] },
       { id: 'ledger-tb', label: 'Trial Balance', to: '/accounting/trial-balance', anyOf: ['ledger.use'] },
+    ],
+  },
+  {
+    id: 'ledger-owed', group: 'Accounting', label: 'Receivables & Payables', icon: Scale, anyOf: ['ledger.use'],
+    children: [
       { id: 'ledger-ar', label: 'Aged Receivables', to: '/accounting/aged-receivables', anyOf: ['ledger.use'] },
       { id: 'ledger-ap', label: 'Aged Payables', to: '/accounting/aged-payables', anyOf: ['ledger.use'] },
       { id: 'ledger-soa', label: 'Statements of Account', to: '/accounting/statements-of-account', anyOf: ['ledger.use'] },
+    ],
+  },
+  {
+    id: 'ledger-assets-payroll', group: 'Accounting', label: 'Assets & Payroll', icon: Briefcase, anyOf: ['ledger.use'],
+    children: [
       { id: 'ledger-assets', label: 'Fixed Assets', to: '/accounting/assets', anyOf: ['ledger.use'] },
       { id: 'ledger-dep', label: 'Month-end run', to: '/accounting/depreciation', anyOf: ['ledger.use'] },
       { id: 'ledger-payroll', label: 'Payroll', to: '/accounting/payroll', anyOf: ['ledger.use'] },
       { id: 'ledger-employees', label: 'Employees', to: '/accounting/employees', anyOf: ['ledger.use'] },
+    ],
+  },
+  {
+    id: 'ledger-setup', group: 'Accounting', label: 'Setup', icon: Settings2, anyOf: ['ledger.use'],
+    children: [
       { id: 'ledger-accounts', label: 'Chart of Accounts', to: '/accounting/accounts', anyOf: ['ledger.use'] },
-      { id: 'ledger-templates', label: 'Templates', to: '/accounting/templates', anyOf: ['ledger.use'] },
       { id: 'ledger-exceptions', label: 'Exceptions', to: '/accounting/exceptions', anyOf: ['ledger.use'] },
       { id: 'ledger-settings', label: 'Settings', to: '/accounting/settings', anyOf: ['ledger.use'] },
     ],

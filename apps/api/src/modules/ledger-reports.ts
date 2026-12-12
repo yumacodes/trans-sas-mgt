@@ -430,13 +430,31 @@ ledgerReportsRouter.get('/dashboard', async (_req, res) => {
       .reduce((t, a) => t.plus(s.get(a.id) ?? ZERO), ZERO);
     return { month: m.dateFrom.slice(0, 7), revenue: revenue.toFixed(2), expenses: expenses.toFixed(2), profit: revenue.minus(expenses).toFixed(2) };
   });
-  const topExpenses = accounts
+  const allExpenses = accounts
     .filter((a) => a.type === 'expense')
     .map((a) => ({ accountId: a.id, name: a.name, amount: ytd.get(a.id) ?? ZERO }))
     .filter((x) => x.amount.gt(0))
-    .sort((a, b) => b.amount.comparedTo(a.amount))
-    .slice(0, 5)
-    .map((x) => ({ ...x, amount: x.amount.toFixed(2) }));
+    .sort((a, b) => b.amount.comparedTo(a.amount));
+  const topExpenses = allExpenses.slice(0, 6).map((x) => ({ ...x, amount: x.amount.toFixed(2) }));
+  const otherExpenses = allExpenses.slice(6).reduce((t, x) => t.plus(x.amount), ZERO).toFixed(2);
+
+  // Cash and bank at each month end: today's balance, less what moved in the months after.
+  const cashIds = accounts.filter((a) => a.group === 'bank_cash' && a.isPosting).map((a) => a.id);
+  const cashNow = cashIds.reduce((t, id) => t.plus(balances.get(id) ?? ZERO), ZERO);
+  const cashMoved = months.map((m) => {
+    const s = byMonth.get(m.month) ?? new Map();
+    return cashIds.reduce((t, id) => t.plus(s.get(id) ?? ZERO), ZERO);
+  });
+  let later = ZERO;
+  const cashTrend = months
+    .map((m, i) => ({ m, i }))
+    .reverse()
+    .map(({ m, i }) => {
+      const balance = cashNow.minus(later);
+      later = later.plus(cashMoved[i]!);
+      return { month: m.month, balance: balance.toFixed(2) };
+    })
+    .reverse();
 
   // Month ends after the lock date (or the books start) up to last month's end.
   const lastMonthEnd = addDays(monthStart(today), -1);
@@ -470,7 +488,10 @@ ledgerReportsRouter.get('/dashboard', async (_req, res) => {
     inputTax: bal('input_tax'),
     taxPayable: bal('tax_payable', true),
     months,
+    cashTrend,
     topExpenses,
+    otherExpenses,
+    ageing: books.ageing,
     attention: {
       held,
       unallocated: Number(unallocated[0]?.count ?? 0),
@@ -490,11 +511,12 @@ ledgerReportsRouter.get('/dashboard', async (_req, res) => {
 async function phaseThreeAttention(today: string, weekAhead: string) {
   const open = { in: ['approved', 'part_paid'] as ('approved' | 'part_paid')[] };
   const lastMonth = addDays(monthStart(today), -1).slice(0, 7);
-  const [draftBills, billsOverdue, billsDueThisWeek, clients, unregistered, recs, lastRun, assets] = await Promise.all([
+  const [draftBills, billsOverdue, billsDueThisWeek, clients, suppliers, unregistered, recs, lastRun, assets] = await Promise.all([
     prisma.supplierBill.count({ where: { status: 'draft' } }),
     prisma.supplierBill.count({ where: { status: open, dueDate: { lt: dateFromIso(today) } } }),
     prisma.supplierBill.count({ where: { status: open, dueDate: { gte: dateFromIso(today), lte: dateFromIso(weekAhead) } } }),
     ageing(prisma, 'client', today),
+    ageing(prisma, 'supplier', today),
     prisma.$queryRaw<{ n: bigint }[]>`
       SELECT COUNT(*) AS n FROM journal_lines l
       JOIN journal_entries e ON e."id" = l."entryId"
@@ -528,7 +550,9 @@ async function phaseThreeAttention(today: string, weekAhead: string) {
     });
     if (missing.length) missingMonthly = { month: lastMonth, categories: missing.map((m) => m.name) };
   }
+  const ageingOf = (a: typeof clients) => ({ buckets: a.totals.buckets, other: a.totals.other, total: a.totals.total });
   return {
+    ageing: { receivables: ageingOf(clients), payables: ageingOf(suppliers) },
     reconciled: new Map(recs.map((r) => [r.accountId, r._max.date ? isoDateOnly(r._max.date) : null])),
     attention: {
       draftBills,
