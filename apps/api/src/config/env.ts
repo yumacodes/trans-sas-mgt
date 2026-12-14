@@ -43,6 +43,26 @@ const envSchema = z
     WEBSITE_ORIGINS: z.string().default(''),
     /** Public URL of the web app, used for password-reset redirects. */
     APP_URL: z.string().url().default('http://localhost:5173'),
+    /**
+     * Client mobile app. APPLE_BUNDLE_ID is the iOS bundle identifier that Sign in with Apple
+     * tokens must be issued for. APP_REVIEW_EMAIL and APP_REVIEW_CODE give Apple's reviewers a
+     * fixed sign-in code for one demo account, since they cannot read that inbox.
+     */
+    APPLE_BUNDLE_ID: z.string().default('com.transsas.shop'),
+    /**
+     * A Sign in with Apple key from the Apple Developer account (Certificates, IDs & Profiles →
+     * Keys). With all three set, deleting an app account also revokes its Apple sign-in, as
+     * Apple's review guidelines require. APPLE_PRIVATE_KEY is the .p8 file's text; "\n" is allowed.
+     */
+    APPLE_TEAM_ID: optionalEnv,
+    APPLE_KEY_ID: optionalEnv,
+    APPLE_PRIVATE_KEY: optionalEnv,
+    APP_REVIEW_EMAIL: optionalEmailEnv,
+    APP_REVIEW_CODE: z
+      .string()
+      .regex(/^\d{6}$/)
+      .optional()
+      .or(z.literal('').transform(() => undefined)),
     /** Number of reverse proxies in front of the API (for rate limiting by client IP). */
     TRUST_PROXY: z.coerce.number().int().min(0).default(0),
 

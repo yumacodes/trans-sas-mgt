@@ -28,3 +28,4 @@ export * from './schemas/transfer';
 export * from './schemas/ledger';
 export * from './schemas/books';
 export * from './schemas/payroll';
+export * from './schemas/client-app';

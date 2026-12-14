@@ -146,6 +146,134 @@ async function sendRequestConfirmation(
   });
 }
 
+export interface OnlineRequest {
+  submissionKey: string;
+  name: string;
+  organisation?: string | null;
+  email: string;
+  phone: string;
+  delivery: 'delivery' | 'pickup';
+  address?: string | null;
+  reference?: string | null;
+  taxId?: string | null;
+  notes?: string | null;
+  items: { sku: string; quantity: number }[];
+}
+
+/**
+ * Turns a website request or a client-app order into a draft proforma priced from the
+ * stock items' selling prices, and tells the sales staff. Prices never come from the caller.
+ */
+export async function createRequestProforma(
+  tx: Tx,
+  input: OnlineRequest,
+  opts: { requestId?: string; app?: { accountId: string; clientId: string | null; order: Prisma.InputJsonValue; paymentLabel: string } } = {},
+) {
+  // The same product twice in one request becomes one line.
+  const quantities = new Map<string, number>();
+  for (const line of input.items) quantities.set(line.sku, (quantities.get(line.sku) ?? 0) + line.quantity);
+
+  const items = await tx.stockItem.findMany({
+    where: { ...LISTED, sku: { in: [...quantities.keys()] } },
+    select: { id: true, sku: true, name: true, unit: true, sellingPrice: true },
+  });
+  if (items.length !== quantities.size) throw new AppError('VALIDATION_FAILED', UNAVAILABLE, { items: UNAVAILABLE });
+  const lines = [...quantities].map(([sku, quantity]) => {
+    const item = items.find((i) => i.sku === sku)!;
+    return { item, quantity: String(quantity), unitPrice: item.sellingPrice.toFixed(2) };
+  });
+
+  const [company, settings] = await Promise.all([
+    tx.companyProfile.findFirst({ select: { defaultCurrency: true } }),
+    getCompanySettings(tx),
+  ]);
+  const branchId = await receivingBranch(tx, settings.websiteReceivingBranchId);
+  const currency: ProformaCurrency = (PROFORMA_CURRENCIES as readonly string[]).includes(company?.defaultCurrency ?? '')
+    ? (company!.defaultCurrency as ProformaCurrency)
+    : 'GHS';
+  const totals = calculateProformaTotals(lines, 0, settings.defaultTaxRate);
+
+  // Link to the client directory when the email matches exactly one active client.
+  const matches = await tx.client.findMany({
+    where: { status: 'active', email: { equals: input.email, mode: 'insensitive' } },
+    select: { id: true },
+    take: 2,
+  });
+  const clientId = opts.app?.clientId ?? (matches.length === 1 ? matches[0]!.id : null);
+
+  const customerName = input.organisation ?? input.name;
+  const notes = [
+    `${opts.app ? 'Order from the client mobile app' : 'Request from the website'}. Check prices and availability before issuing.`,
+    `Contact: ${input.name}${input.organisation ? ` (${input.organisation})` : ''}`,
+    input.reference ? `Customer reference (tender / PO): ${input.reference}` : '',
+    input.taxId ? `Customer TIN: ${input.taxId}` : '',
+    `Fulfilment: ${input.delivery === 'delivery' ? 'deliver to the address above' : 'customer will pick up in Accra'}`,
+    opts.app ? `Payment: ${opts.app.paymentLabel}` : '',
+      input.notes ? `\nCustomer's note:\n${input.notes}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
+
+  const issueDate = new Date(new Date().toISOString().slice(0, 10));
+  const number = await nextDocumentNumber(tx, 'proforma', { date: issueDate });
+  const proforma = await tx.proforma.create({
+    data: {
+      number,
+      source: 'website',
+      submissionKey: input.submissionKey,
+        appAccountId: opts.app?.accountId ?? null,
+        appOrder: opts.app?.order ?? Prisma.JsonNull,
+      branchId,
+      issueDate,
+      currency,
+      clientId,
+      customerName,
+      customerAddress: input.delivery === 'delivery' ? (input.address ?? null) : null,
+      customerEmail: input.email,
+      customerPhone: input.phone,
+      vatRate: 0,
+      taxRate: settings.defaultTaxRate,
+      subtotal: totals.subtotal,
+      vatAmount: totals.vatAmount,
+      taxAmount: totals.taxAmount,
+      total: totals.total,
+      notes,
+      createdById: null,
+      items: {
+        create: lines.map((line, position) => ({
+          position,
+          stockItemId: line.item.id,
+          name: line.item.name,
+          quantity: line.quantity,
+          unit: line.item.unit,
+          unitPrice: line.unitPrice,
+          amount: totals.amounts[position]!,
+        })),
+      },
+    },
+    select: { id: true, number: true },
+  });
+
+  await recordAudit(tx, { actorId: null, requestId: opts.requestId }, {
+    action: opts.app ? 'proforma.app_order' : 'proforma.website_request',
+    entityType: 'proforma',
+    entityId: proforma.id,
+    summary: `${opts.app ? 'App order' : 'Website request'} ${proforma.number} from ${customerName} (${lines.length} product${lines.length === 1 ? '' : 's'})`,
+  });
+  await notifyPermission(tx, 'proformas.manage', branchId, null, {
+    type: 'website_request',
+    title: `New ${opts.app ? 'app order' : 'website request'} from ${customerName}`,
+    body: `${proforma.number}: ${lines.length} product${lines.length === 1 ? '' : 's'}. Check the prices, then issue it.`,
+    link: `/website-requests?open=${proforma.id}`,
+    dedupeKey: `website-request:${proforma.id}`,
+  });
+  return {
+    id: proforma.id,
+    reference: proforma.number,
+    lines: lines.map(({ item, quantity }) => ({ name: item.name, unit: item.unit, quantity })),
+  };
+}
+
 websiteRouter.post('/requests', requestLimiter, async (req, res) => {
   const input = parse(websiteRequestSchema, req.body);
   // Honeypot filled in: a bot. Refuse without saying why.
@@ -155,108 +283,8 @@ websiteRouter.post('/requests', requestLimiter, async (req, res) => {
   const replay = await existingReceipt(input.submissionKey);
   if (replay) return ok(res, replay);
 
-  // The same product twice in one request becomes one line.
-  const quantities = new Map<string, number>();
-  for (const line of input.items) quantities.set(line.sku, (quantities.get(line.sku) ?? 0) + line.quantity);
-
   try {
-    const receipt = await prisma.$transaction(async (tx) => {
-      const items = await tx.stockItem.findMany({
-        where: { ...LISTED, sku: { in: [...quantities.keys()] } },
-        select: { id: true, sku: true, name: true, unit: true, sellingPrice: true },
-      });
-      if (items.length !== quantities.size) throw new AppError('VALIDATION_FAILED', UNAVAILABLE, { items: UNAVAILABLE });
-      const lines = [...quantities].map(([sku, quantity]) => {
-        const item = items.find((i) => i.sku === sku)!;
-        return { item, quantity: String(quantity), unitPrice: item.sellingPrice.toFixed(2) };
-      });
-
-      const [company, settings] = await Promise.all([
-        tx.companyProfile.findFirst({ select: { defaultCurrency: true } }),
-        getCompanySettings(tx),
-      ]);
-      const branchId = await receivingBranch(tx, settings.websiteReceivingBranchId);
-      const currency: ProformaCurrency = (PROFORMA_CURRENCIES as readonly string[]).includes(company?.defaultCurrency ?? '')
-        ? (company!.defaultCurrency as ProformaCurrency)
-        : 'GHS';
-      const totals = calculateProformaTotals(lines, 0, settings.defaultTaxRate);
-
-      // Link to the client directory when the email matches exactly one active client.
-      const matches = await tx.client.findMany({
-        where: { status: 'active', email: { equals: input.email, mode: 'insensitive' } },
-        select: { id: true },
-        take: 2,
-      });
-      const clientId = matches.length === 1 ? matches[0]!.id : null;
-
-      const customerName = input.organisation ?? input.name;
-      const notes = [
-        'Request from the website. Check prices and availability before issuing.',
-        `Contact: ${input.name}${input.organisation ? ` (${input.organisation})` : ''}`,
-        input.reference ? `Customer reference (tender / PO): ${input.reference}` : '',
-        input.taxId ? `Customer TIN: ${input.taxId}` : '',
-        `Fulfilment: ${input.delivery === 'delivery' ? 'deliver to the address above' : 'customer will pick up in Accra'}`,
-        input.notes ? `\nCustomer's note:\n${input.notes}` : '',
-      ]
-        .filter(Boolean)
-        .join('\n');
-
-      const issueDate = new Date(new Date().toISOString().slice(0, 10));
-      const number = await nextDocumentNumber(tx, 'proforma', { date: issueDate });
-      const proforma = await tx.proforma.create({
-        data: {
-          number,
-          source: 'website',
-          submissionKey: input.submissionKey,
-          branchId,
-          issueDate,
-          currency,
-          clientId,
-          customerName,
-          customerAddress: input.delivery === 'delivery' ? (input.address ?? null) : null,
-          customerEmail: input.email,
-          customerPhone: input.phone,
-          vatRate: 0,
-          taxRate: settings.defaultTaxRate,
-          subtotal: totals.subtotal,
-          vatAmount: totals.vatAmount,
-          taxAmount: totals.taxAmount,
-          total: totals.total,
-          notes,
-          createdById: null,
-          items: {
-            create: lines.map((line, position) => ({
-              position,
-              stockItemId: line.item.id,
-              name: line.item.name,
-              quantity: line.quantity,
-              unit: line.item.unit,
-              unitPrice: line.unitPrice,
-              amount: totals.amounts[position]!,
-            })),
-          },
-        },
-        select: { id: true, number: true },
-      });
-
-      await recordAudit(tx, { actorId: null, requestId: req.id ? String(req.id) : undefined }, {
-        action: 'proforma.website_request',
-        entityType: 'proforma',
-        entityId: proforma.id,
-        summary: `Website request ${proforma.number} from ${customerName} (${lines.length} product${lines.length === 1 ? '' : 's'})`,
-      });
-      await notifyPermission(tx, 'proformas.manage', branchId, null, {
-        type: 'website_request',
-        title: `New website request from ${customerName}`,
-        body: `${proforma.number}: ${lines.length} product${lines.length === 1 ? '' : 's'}. Check the prices, then issue it.`,
-        link: `/website-requests?open=${proforma.id}`,
-        dedupeKey: `website-request:${proforma.id}`,
-      });
-      return {
-        reference: proforma.number,
-        lines: lines.map(({ item, quantity }) => ({ name: item.name, unit: item.unit, quantity })),
-      };
-    });
+    const receipt = await prisma.$transaction((tx) => createRequestProforma(tx, input, { requestId: req.id ? String(req.id) : undefined }));
     created(res, { reference: receipt.reference } satisfies WebsiteRequestReceiptDto);
     // A replay returned earlier, so this runs once per request. The request is already stored,
     // so a mail failure is logged, not shown to the customer as a failed request.

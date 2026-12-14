@@ -214,6 +214,7 @@ async function salePdf(sale: SaleDto) {
     vatAmount: '0.00',
     status: 'issued',
     source: 'staff',
+    fromApp: false,
     emailedAt: null,
     preparedByName: sale.preparedBy,
   };

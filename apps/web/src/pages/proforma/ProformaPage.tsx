@@ -80,8 +80,8 @@ function ProformaListView({ variant }: { variant: 'all' | 'website' }) {
         <span className="inline-flex flex-wrap items-center gap-2">
           <CellLink onClick={() => setViewId(row.original.id)}>{row.original.number}</CellLink>
           {!website && row.original.source === 'website' && (
-            <Badge tone="info" title="Sent by a customer from the website">
-              Website
+            <Badge tone="info" title={row.original.fromApp ? 'Ordered by a client in the mobile app' : 'Sent by a customer from the website'}>
+              {row.original.fromApp ? 'App' : 'Website'}
             </Badge>
           )}
         </span>

@@ -214,6 +214,7 @@ async function purchasePdf(row: PurchaseRow) {
     issueDate: p.purchaseDate,
     currency: p.currency,
     source: 'staff',
+    fromApp: false,
     clientId: null,
     customerName: row.supplier.name,
     customerAddress: row.supplier.address,

@@ -165,6 +165,8 @@ export interface ProformaDto {
   notes: string | null;
   status: ProformaStatus;
   source: ProformaSource;
+  /** Placed by a client in the mobile shop app (also source "website"). */
+  fromApp: boolean;
   emailedAt: string | null;
   itemCount: number;
   items: ProformaItemDto[];

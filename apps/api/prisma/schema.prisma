@@ -359,6 +359,7 @@ model Client {
   proformas         Proforma[]
   tenders           Tender[]
   acceptanceLetters AcceptanceLetter[]
+  appAccounts       AppAccount[]
 
   @@index([status])
   @@index([organizationType])
@@ -709,17 +710,22 @@ model Proforma {
   createdAt       DateTime       @default(now()) @db.Timestamptz(6)
   updatedAt       DateTime       @updatedAt @db.Timestamptz(6)
 
-  client    Client?        @relation(fields: [clientId], references: [id], onDelete: Restrict)
-  createdBy UserProfile?   @relation(fields: [createdById], references: [id], onDelete: Restrict)
-  items     ProformaItem[]
-  branch    Branch?        @relation(fields: [branchId], references: [id], onDelete: Restrict)
-  sales     Sale[]
+  appAccountId String? @db.Uuid
+  appOrder     Json?
+
+  client     Client?        @relation(fields: [clientId], references: [id], onDelete: Restrict)
+  appAccount AppAccount?    @relation(fields: [appAccountId], references: [id], onDelete: SetNull)
+  createdBy  UserProfile?   @relation(fields: [createdById], references: [id], onDelete: Restrict)
+  items      ProformaItem[]
+  branch     Branch?        @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  sales      Sale[]
 
   @@index([branchId])
   @@index([issueDate])
   @@index([status])
   @@index([source])
   @@index([clientId])
+  @@index([appAccountId])
   @@index([customerName(ops: raw("gin_trgm_ops"))], map: "proformas_customer_trgm", type: Gin)
   @@index([number(ops: raw("gin_trgm_ops"))], map: "proformas_number_trgm", type: Gin)
   @@map("proformas")
@@ -2305,4 +2311,58 @@ model PayrollPayment {
 
   @@index([runId])
   @@map("payroll_payments")
+}
+
+/// A client's account in the mobile shop app. Separate from staff accounts: it signs in
+/// with an emailed code or Sign in with Apple and can only see its own orders.
+model AppAccount {
+  id                String    @id @default(uuid()) @db.Uuid
+  email             String    @unique
+  appleSub          String?   @unique
+  /// Apple refresh token, kept only to revoke the Apple link when the account is deleted.
+  appleRefreshToken String?
+  fullName          String?
+  organisation      String?
+  phone             String?
+  address           String?
+  taxId             String?
+  clientId          String?   @db.Uuid
+  lastSeenAt        DateTime? @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @db.Timestamptz(6)
+
+  client    Client?      @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  sessions  AppSession[]
+  proformas Proforma[]
+
+  @@index([clientId])
+  @@map("app_accounts")
+}
+
+model AppSession {
+  id         String   @id @default(uuid()) @db.Uuid
+  accountId  String   @db.Uuid
+  tokenHash  String   @unique
+  device     String?
+  createdAt  DateTime @default(now()) @db.Timestamptz(6)
+  lastUsedAt DateTime @default(now()) @db.Timestamptz(6)
+  expiresAt  DateTime @db.Timestamptz(6)
+
+  account AppAccount @relation(fields: [accountId], references: [id], onDelete: Cascade)
+
+  @@index([accountId])
+  @@map("app_sessions")
+}
+
+model AppLoginCode {
+  id        String    @id @default(uuid()) @db.Uuid
+  email     String
+  codeHash  String
+  attempts  Int       @default(0)
+  expiresAt DateTime  @db.Timestamptz(6)
+  usedAt    DateTime? @db.Timestamptz(6)
+  createdAt DateTime  @default(now()) @db.Timestamptz(6)
+
+  @@index([email, createdAt])
+  @@map("app_login_codes")
 }

@@ -183,6 +183,7 @@ export function ProformaFormDialog({ open, onOpenChange, onSaved, proforma }: Pr
                   branch: null,
                   status: 'draft',
                   source: 'staff',
+                  fromApp: false,
                   emailedAt: null,
                   preparedBy: fullName.split(/\s+/)[0] ?? '',
                   preparedByName: fullName,

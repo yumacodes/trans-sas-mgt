@@ -44,6 +44,7 @@ import { leaveRouter } from './modules/leave';
 import { transfersRouter } from './modules/transfers';
 import { whatsappWebhookRouter } from './modules/whatsapp-webhook';
 import { ledgerRouter } from './modules/ledger';
+import { clientAppRouter } from './modules/client-app';
 
 const REQUEST_ID_PATTERN = /^[A-Za-z0-9_-]{8,64}$/;
 
@@ -97,7 +98,10 @@ export function createApp() {
       (req as typeof req & { rawBody?: Buffer }).rawBody = buf;
     },
   });
-  app.use((req, res, next) => (req.url.startsWith(publicPath) ? smallJson : largeJson)(req, res, next));
+  const appPath = '/api/v1/app/';
+  app.use((req, res, next) =>
+    (req.url.startsWith(publicPath) || req.url.startsWith(appPath) ? smallJson : largeJson)(req, res, next),
+  );
 
   app.get('/health', (_req, res) => {
     res.json({ status: 'ok' });
@@ -120,6 +124,8 @@ export function createApp() {
   // The public website: catalogue and product requests, no session.
   api.use('/public/whatsapp', whatsappWebhookRouter);
   api.use('/public', websiteRouter);
+  // The clients' mobile shop app: its own accounts and sessions, never a staff session.
+  api.use('/app', clientAppRouter);
   api.use(authenticate);
   api.use('/me', meRouter);
   // Accounts still on the default password can reach nothing else until they choose their own.

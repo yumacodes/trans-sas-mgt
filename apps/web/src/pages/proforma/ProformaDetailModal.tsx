@@ -231,7 +231,7 @@ export function ProformaDetailModal({ proformaId, onOpenChange, onEdit, initialT
     <div className="space-y-5">
       {p.source === 'website' && (
         <p className="rounded-xl border border-info/25 bg-info-soft px-4 py-3 text-sm text-ink">
-          <strong className="font-semibold">Sent by the customer from the website</strong> on {formatDateTime(p.createdAt)}.{' '}
+          <strong className="font-semibold">{p.fromApp ? 'Ordered by the client in the mobile app' : 'Sent by the customer from the website'}</strong> on {formatDateTime(p.createdAt)}.{' '}
           {p.status === 'draft'
             ? 'Prices were filled in from Stock Items. Check prices, stock and delivery, then edit and issue it.'
             : 'It is handled like any other proforma.'}

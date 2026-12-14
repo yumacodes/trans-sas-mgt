@@ -47,7 +47,7 @@ const include = {
 
 type ProformaRow = Prisma.ProformaGetPayload<{ include: typeof include }>;
 
-function toDto(p: ProformaRow): ProformaDto {
+export function proformaToDto(p: ProformaRow): ProformaDto {
   return {
     id: p.id,
     branch: p.branch,
@@ -68,6 +68,7 @@ function toDto(p: ProformaRow): ProformaDto {
     notes: p.notes,
     status: p.status,
     source: p.source,
+    fromApp: Boolean(p.appAccountId),
     emailedAt: p.emailedAt ? iso(p.emailedAt) : null,
     itemCount: p.items.length,
     items: p.items.map((i) => ({
@@ -87,7 +88,7 @@ function toDto(p: ProformaRow): ProformaDto {
   };
 }
 
-async function loadProforma(id: string): Promise<ProformaRow> {
+export async function loadProforma(id: string): Promise<ProformaRow> {
   const row = await prisma.proforma.findUnique({ where: { id }, include });
   if (!row) throw notFound('The proforma');
   return row;
@@ -155,11 +156,11 @@ proformasRouter.get('/', async (req, res) => {
     prisma.proforma.findMany({ where, orderBy: sort, include, ...pageWindow(query) }),
     prisma.proforma.count({ where }),
   ]);
-  ok(res, rows.map(toDto), pageMeta(query, total));
+  ok(res, rows.map(proformaToDto), pageMeta(query, total));
 });
 
 proformasRouter.get('/:id', async (req, res) => {
-  ok(res, toDto(await loadProforma(parse(uuid, req.params.id))));
+  ok(res, proformaToDto(await loadProforma(parse(uuid, req.params.id))));
 });
 
 async function pdfFor(proforma: ProformaDto) {
@@ -167,7 +168,7 @@ async function pdfFor(proforma: ProformaDto) {
 }
 
 proformasRouter.get('/:id/pdf', async (req, res) => {
-  const proforma = toDto(await loadProforma(parse(uuid, req.params.id)));
+  const proforma = proformaToDto(await loadProforma(parse(uuid, req.params.id)));
   const pdf = await pdfFor(proforma);
   res.setHeader('Content-Type', 'application/pdf');
   res.setHeader('Content-Disposition', `attachment; filename="${proforma.number}.pdf"`);
@@ -239,7 +240,7 @@ proformasRouter.post('/', requirePermission('proformas.manage'), idempotent, asy
     });
     return proforma;
   });
-  created(res, toDto(row));
+  created(res, proformaToDto(row));
 });
 
 /** Copies a proforma into a new draft, for a similar quotation. */
@@ -289,7 +290,7 @@ proformasRouter.post('/:id/duplicate', requirePermission('proformas.manage'), as
     });
     return copy;
   });
-  created(res, toDto(row));
+  created(res, proformaToDto(row));
 });
 
 
@@ -369,7 +370,7 @@ proformasRouter.put('/:id', requirePermission('proformas.manage'), async (req, r
     });
     return loadProforma(id);
   });
-  ok(res, toDto(row));
+  ok(res, proformaToDto(row));
 });
 
 proformasRouter.patch('/:id/status', requirePermission('proformas.manage'), async (req, res) => {
@@ -388,7 +389,7 @@ proformasRouter.patch('/:id/status', requirePermission('proformas.manage'), asyn
     });
     return updated;
   });
-  ok(res, toDto(row));
+  ok(res, proformaToDto(row));
 });
 
 /* ---------- Email ---------- */
@@ -436,7 +437,7 @@ proformasRouter.post('/:id/email', requirePermission('proformas.manage'), emailL
     throw new AppError('VALIDATION_FAILED', message, { files: message });
   }
 
-  const proforma = toDto(await loadProforma(id));
+  const proforma = proformaToDto(await loadProforma(id));
   const attachments = files.map((f) => ({ filename: f.originalname, content: f.buffer, contentType: f.mimetype }));
   if (input.attachInvoice) {
     attachments.unshift({
@@ -462,13 +463,13 @@ proformasRouter.post('/:id/email', requirePermission('proformas.manage'), emailL
     });
     return updated;
   });
-  ok(res, toDto(row));
+  ok(res, proformaToDto(row));
 });
 
 /** Sends the proforma on WhatsApp; like emailing it, this issues a draft. */
 proformasRouter.post('/:id/whatsapp', requirePermission('proformas.manage'), documentWhatsAppLimiter, async (req, res) => {
   const id = parse(uuid, req.params.id);
-  const proforma = toDto(await loadProforma(id));
+  const proforma = proformaToDto(await loadProforma(id));
   await sendDocumentOnWhatsApp(req, 'proforma', id, {
     number: proforma.number,
     recipientName: proforma.customerName,
@@ -477,7 +478,7 @@ proformasRouter.post('/:id/whatsapp', requirePermission('proformas.manage'), doc
   if (proforma.status === 'draft') {
     await prisma.proforma.updateMany({ where: { id, status: 'draft' }, data: { status: 'issued' } });
   }
-  ok(res, toDto(await loadProforma(id)));
+  ok(res, proformaToDto(await loadProforma(id)));
 });
 
 /** Deletes a record nothing depends on; anything already in use is cancelled or archived instead. */
